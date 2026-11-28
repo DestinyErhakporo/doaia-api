@@ -31,7 +31,7 @@ tags:
   - name: Workflows
     description: Define, read, update and archive workflows.
   - name: Runs
-    description: Start, monitor, cancel, retry and inspect workflow executions.
+    description: Start, monitor, cancel, retry and inspect workflow runs.
 
 paths:
   /v1/workflows:
@@ -387,7 +387,7 @@ paths:
     get:
       tags: [Runs]
       operationId: listRuns
-      summary: List execution history
+      summary: List run history
       description: >
         Returns account-wide run history, newest first, using cursor pagination. Runs are
         retained for 30 days.

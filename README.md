@@ -7,6 +7,12 @@ Conceptual AI workflow orchestration API contract and developer documentation.
 Published docs: 
 https://d-tech.mintlify.app
 
+## Project documents
+
+- [Technical sheet and solution brief (PDF)](assets/DOAIA-Technical-Sheet-and-Solution-Brief.pdf)
+- [How these docs are built](docs/how-these-docs-are-built.mdx)
+- [Style guide and terminology](docs/style-guide.mdx)
+
 ## What it demonstrates
 
 - An OpenAPI 3.1 contract with reusable schemas, bearer auth, cursor pagination, idempotency and a standard error envelope.
@@ -35,6 +41,7 @@ doaia-api/
 |-- docs.json                   # Mintlify site configuration and navigation
 |-- docs/                       # Guides, concepts, reference pages
 |-- snippets/                   # Reusable MDX snippets
+|-- assets/                     # Downloadable PDF: technical sheet and solution brief
 |-- logo/, favicon.svg          # Branding (dark blue and white)
 |-- redocly.yaml                # OpenAPI lint rules
 |-- package.json                # Scripts for local checks

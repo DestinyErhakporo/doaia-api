@@ -14,7 +14,7 @@ Each step has an `id`, a `type`, an `input` object and, depending on the type, a
 | `ai.summarize` | Summarize supplied text. | `text` (required) | `max_words` (optional integer, 1 to 1000) | `summary` |
 | `data.transform` | Apply a basic text operation. | `value` (required) | `operation` (required): `uppercase`, `lowercase` or `trim` | `value` |
 
-## Execution order
+## Step order
 
 Steps run one after another in the order you declare them. Parallel branches, loops, conditional steps and arbitrary external HTTP requests are not part of v1.
 

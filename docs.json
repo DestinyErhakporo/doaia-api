@@ -122,6 +122,14 @@
           "docs/reference/limits-and-retention",
           "docs/reference/versioning"
         ]
+      },
+      {
+        "group": "About this project",
+        "pages": [
+          "docs/project-brief",
+          "docs/how-these-docs-are-built",
+          "docs/style-guide"
+        ]
       }
     ]
   }

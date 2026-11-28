@@ -1,0 +1,75 @@
+---
+title: "How these docs are built"
+description: "What is generated, what is written by hand, and how changes are reviewed."
+keywords: ["docs-as-code", "OpenAPI", "GitHub Actions", "Mintlify", "review workflow"]
+---
+
+These docs use a docs-as-code workflow. The files live in a Git repository, and every change goes through checks and review before it reaches the site.
+
+## Source of truth
+
+One OpenAPI 3.1 file, `openapi/openapi.yaml`, defines the API contract. The API reference is generated from it, so endpoint definitions are never copied into the docs by hand.
+
+## What is generated and what is written by hand
+
+| Content | How it is produced | Who reviews it |
+| --- | --- | --- |
+| API reference pages (endpoints, parameters, schemas, status codes) | Generated from the OpenAPI file | A person reviews the pull request that changes the file |
+| Descriptions and examples inside the OpenAPI file | Written by hand | A person reviews them for accuracy |
+| Getting started, core concepts, and task guides | Written by hand | A person reviews them for accuracy and clarity |
+| Code samples in cURL, JavaScript, and Python | Written by hand | A person compares them with the contract |
+| Navigation and site settings (`docs.json`) | Written by hand | A person reviews the pull request |
+
+The rule: generate what can be derived from the contract, and have a person write and review anything that needs judgment, such as explaining behavior, ordering a guide, or choosing an example.
+
+## Automated checks
+
+The workflow file is `.github/workflows/validate.yml`. It is named **Validate DOAIA** and runs on pull requests and on pushes to `main`. It has two checks:
+
+- **Lint OpenAPI.** Redocly lints the OpenAPI file against the rules in `redocly.yaml`, then bundles it to confirm every reference resolves.
+- **Validate Mintlify docs.** Mintlify validates the pages, the navigation, and the OpenAPI reference, then scans the docs for links that do not resolve.
+
+On GitHub they appear as **Validate DOAIA / Lint OpenAPI** and **Validate DOAIA / Validate Mintlify docs**. The Mintlify GitHub app adds a third check, **Mintlify Deployment**, which builds a preview of the branch.
+
+Tool versions are pinned in `package-lock.json`. The workflow installs them with `npm ci`, so the checks run the same way each time.
+
+## Review workflow
+
+1. Create a branch and make the change.
+2. Open a pull request. The two **Validate DOAIA** checks run. The Mintlify GitHub app adds the **Mintlify Deployment** check, a preview deployment, and a comment with the preview link.
+3. Read the preview and fix any failing check.
+4. A reviewer checks the content against the [style guide](/docs/style-guide) and the contract. On this project, the author reviews each pull request.
+5. Merge to `main` only when all three checks pass. Branch protection can enforce this rule. The Mintlify GitHub app then publishes the site.
+
+## When the API changes
+
+Update the OpenAPI file first. Then, in the same pull request:
+
+- Update the affected descriptions and examples in the file.
+- Update any guide or concept page that describes the changed behavior.
+- Check the code samples still match the contract.
+- Add a note to any page that describes a behavior that changed.
+
+## How the checks were tested
+
+A check that never fails proves little, so the checks were tested on purpose. A test pull request changed the OpenAPI version to an invalid value, and the checks failed. Reverting the change made them pass again. The pull request was closed without merging.
+
+## What the automated checks do not cover
+
+- They do not test the API, because no live service exists.
+- They do not check wording, tone, or terminology. A person does that against the [style guide](/docs/style-guide).
+- They do not confirm that code samples run.
+
+## Reuse this setup for another product
+
+1. Create a repository for the product with its OpenAPI file and a docs folder.
+2. Copy `.github/workflows/validate.yml`, `redocly.yaml`, `package.json`, and `docs.json`. Update the product name and the file paths.
+3. Run `npm install --save-dev --save-exact @redocly/cli mint` to create a lockfile, and commit it.
+4. Connect the repository to Mintlify.
+5. Write the guides by hand and let the reference generate from the contract.
+6. Adopt the same review workflow and style guide.
+
+## Related
+
+- [Style guide and terminology](/docs/style-guide)
+- [Technical sheet and solution brief](/docs/project-brief)

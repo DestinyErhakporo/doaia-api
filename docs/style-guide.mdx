@@ -1,0 +1,61 @@
+---
+title: "Style guide and terminology"
+description: "How the DOAIA documentation is written, and the terms it uses."
+keywords: ["style guide", "terminology", "documentation standards"]
+---
+
+This page keeps the DOAIA documentation consistent. Follow it when you add or edit a page. For how changes are checked and published, see [How these docs are built](/docs/how-these-docs-are-built).
+
+## Voice and tone
+
+- Write to the developer. Use "you" and plain, direct language.
+- Say what happens, not how impressive it is. Avoid marketing words.
+- State limits and failure behavior on the page where a reader needs them, not only in a separate reference.
+
+## Sentences and structure
+
+- Use present tense and active voice.
+- Keep to one idea per sentence. Aim for fewer than 25 words.
+- Open each page with what the reader can do after reading it.
+- Write headings in sentence case. Start task guides with a verb, for example "Create a workflow".
+- Put procedures in numbered steps. Use one action per step and state the expected result.
+
+## Code samples
+
+- Show the core tasks in cURL, JavaScript, and Python: authenticate, create a workflow, start a run, and inspect a run. Short follow-up requests can use cURL only.
+- Use placeholders only: `https://api.example.com`, `YOUR_DOAIA_API_KEY`, and illustrative IDs. Never show a realistic-looking secret.
+- Show the request first, then the response with its status code.
+- Keep the fictional-project note on every page that shows requests. Pages do this with the shared `snippets/not-live.mdx` snippet.
+
+The generated API reference shows `<token>` in its samples. That text comes from the OpenAPI security scheme and the Mintlify generator, not from these pages.
+
+## Formatting
+
+- Use code font for field names, endpoint paths, header names, status codes, and values.
+- Use callouts sparingly. Use a Note for extra context and a Warning for something that can cause an error or data loss.
+
+## Terminology
+
+Use these terms the same way on every page.
+
+| Term | Use it for | Avoid |
+| --- | --- | --- |
+| Workflow | A reusable definition made of ordered steps. | pipeline, flow |
+| Step | One unit of work in a workflow. Steps run in the order declared. | node |
+| Run | One execution of a workflow version. A run records the version it started with. | execution, job |
+| Version | The number that increases each time a workflow is updated. | revision |
+| Reference (`ref`) | An object that reads an earlier step's output. | variable, `$ref` (reserved by OpenAPI) |
+| Idempotency key | The value in the `Idempotency-Key` header that makes run creation safe to retry. | request ID |
+| Cancel | A request to stop a run. A `202` response means the request was accepted, not completed. | kill, abort |
+| Retry | Creates a new run from a failed run. The original run is kept. | rerun, restart |
+| Error envelope | The single JSON error format every endpoint returns. | error object |
+| Cursor | The value that requests the next page of results. | offset, page number |
+
+The word "execution" stays only where it is an API name: the `execution_mode` field, the "Execution modes" page, and the `EXECUTION_TIMEOUT` failure code. Write "run" everywhere else.
+
+## Check a page before you merge it
+
+1. Search the page for each word in the Avoid column. Replace it, unless it is one of the API names above.
+2. Check that every request uses only the placeholders listed under Code samples.
+3. Check that every page with requests includes the fictional-project note.
+4. Run the automated checks. They do not test wording, so a person still reads the page against this guide.
