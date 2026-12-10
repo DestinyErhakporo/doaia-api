@@ -28,13 +28,14 @@ Every error response uses the same envelope.
 
 | Code | Status | Meaning |
 | --- | --- | --- |
-| `INVALID_REQUEST` | `400` | Malformed request or invalid parameter. |
+| `INVALID_REQUEST` | `400` | The request itself is wrong, for example invalid JSON or a bad parameter. |
+| `REQUEST_TOO_LARGE` | `413` | The request body is larger than 256 KB. |
 | `UNAUTHENTICATED` | `401` | Missing or invalid credentials. |
 | `FORBIDDEN` | `403` | Authenticated but not permitted, for example changing a predefined workflow. |
 | `RESOURCE_NOT_FOUND` | `404` | The resource does not exist, has expired, or is not accessible. |
 | `INVALID_STATE` | `409` | The action is not valid for the current state. |
 | `RUN_NOT_COMPLETED` | `409` | Results are not available because the run is not complete. |
-| `IDEMPOTENCY_CONFLICT` | `409` | The idempotency key was already used with a different request. |
+| `IDEMPOTENCY_CONFLICT` | `409` | The idempotency key was already used with a different request, or the first request with that key is still being processed. |
 | `VALIDATION_ERROR` | `422` | Workflow, step or input validation failed. |
 | `RATE_LIMITED` | `429` | Request limit exceeded. |
 | `INTERNAL_ERROR` | `500` | Unexpected server-side error. |
@@ -44,8 +45,12 @@ Every error response uses the same envelope.
   `IDEMPOTENCY_CONFLICT` is a v1 design addition so that clients can tell an idempotency conflict apart from a state conflict. Both use status `409`.
 </Note>
 
+## 400 or 422
+
+A `400` means the request itself is wrong: invalid JSON, a body that isn't an object, a missing, unknown or wrongly typed top-level field, or a bad query parameter or cursor. A `422` means the request is well formed but its content fails validation: the `steps`, `outputs` or `input_schema` of a workflow, or the `input` of a run. The `details` array names each field.
+
 ## Handling errors
 
 - Retry `429`, `500` and `503` with backoff. For `429`, wait the number of seconds in the `Retry-After` header.
-- Do not retry `400`, `401`, `403`, `404` or `422` without changing the request.
-- For `409`, read `code`: `RUN_NOT_COMPLETED` means keep polling, `INVALID_STATE` means the resource cannot take that action, and `IDEMPOTENCY_CONFLICT` means use a new key.
+- Do not retry `400`, `401`, `403`, `404`, `413` or `422` without changing the request.
+- For `409`, read `code`: `RUN_NOT_COMPLETED` means keep polling, `INVALID_STATE` means the resource cannot take that action, and `IDEMPOTENCY_CONFLICT` means the key was used with a different request, or the first request with that key hasn't finished. Use a new key for a different request, or check the original run.

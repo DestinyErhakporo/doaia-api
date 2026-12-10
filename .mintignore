@@ -1,2 +1,8 @@
 README.md
 .github/
+sdk/
+mock-server/
+examples/
+scripts/
+requirements/
+LICENSE

@@ -143,6 +143,7 @@ created = response.json()
 | --- | --- | --- |
 | `201` | Workflow created at `version` 1. | Save the returned `id` and [run it](/docs/guides/run-a-workflow). |
 | `400` | The body is malformed. | Fix the JSON and resend. |
+| `413` | The body is larger than 256 KB. | Send less data. |
 | `422` | The definition failed validation. | Read `error.details`, fix the named fields and resend. |
 
 ```json Validation error

@@ -44,3 +44,5 @@ jobs:
         run: npx mint validate
       - name: Check internal links
         run: npx mint broken-links
+      - name: Check wording
+        run: python3 scripts/check_wording.py

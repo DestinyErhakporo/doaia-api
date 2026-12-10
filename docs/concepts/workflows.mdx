@@ -31,6 +31,10 @@ A custom workflow has three parts:
 
 A reference object looks like `{ "ref": "steps.generate_welcome.output.text" }`. Plain strings are never treated as references.
 
+## Input schema
+
+The input schema is a JSON Schema object. DOAIA checks only these keywords: `type`, `properties`, `required`, `enum`, `minLength`, `maxLength`, `minimum` and `maximum`. A schema that uses any other keyword is rejected with `422 VALIDATION_ERROR`, so nothing is silently ignored.
+
 ## Versioning
 
 New workflows start at `version` 1. Each successful update adds one. A run records the version it started with, so later edits never change a run in progress or in history. See [Versioning](/docs/reference/versioning).

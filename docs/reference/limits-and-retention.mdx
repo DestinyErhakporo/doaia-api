@@ -13,13 +13,17 @@ keywords: ["limits", "retention", "rate limit", "429", "Retry-After"]
 | Constraint | Value |
 | --- | --- |
 | Steps per workflow | 20 |
-| Workflow input | 256 KB |
+| Request body, including run input | 256 KB |
 | Final result | 1 MB |
 | Run duration | 10 minutes |
 | Synchronous wait | 30 seconds |
 | `limit` page size | Default 20, maximum 100 |
 
 A run that exceeds the run duration ends as `failed` with failure code `EXECUTION_TIMEOUT`.
+
+A request body over 256 KB returns `413 REQUEST_TOO_LARGE`.
+
+The v1 contract doesn't say what happens when a run's final result goes over 1 MB, so don't rely on any particular behavior there.
 
 ## Retention
 
@@ -41,5 +45,7 @@ When you exceed the request limit, the API returns `429 RATE_LIMITED` with these
 | `X-RateLimit-Limit` | Requests allowed in the current window. |
 | `X-RateLimit-Remaining` | Requests left in the current window. |
 | `X-RateLimit-Reset` | Unix time in seconds, UTC, when the window resets. |
+
+A `429` means the request was not processed, so sending it again after the `Retry-After` delay is safe.
 
 The v1 contract does not specify numeric rate limits.

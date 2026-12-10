@@ -41,4 +41,4 @@ The default and maximum page sizes are v1 design choices.
 2. If `has_more` is `true`, request again with `cursor` set to `next_cursor`.
 3. Stop when `has_more` is `false`.
 
-Treat cursors as opaque. Do not parse or build them, and keep the same filters while paging.
+Treat cursors as opaque. Do not parse or build them, and keep the same filters while paging. A cursor that is malformed, was changed, or doesn't match the current filters returns `400 INVALID_REQUEST`.
