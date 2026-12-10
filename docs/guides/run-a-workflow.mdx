@@ -109,8 +109,9 @@ curl -X POST 'https://api.example.com/v1/workflows/wf_customer_onboarding/runs' 
 | Status | Meaning |
 | --- | --- |
 | `400` | Malformed request, or `wait_timeout_seconds` used with `async` or above 30. |
+| `413` | The body is larger than 256 KB. |
 | `404` | The workflow does not exist. |
-| `409` | The workflow is archived (`INVALID_STATE`), or the idempotency key was used with a different request (`IDEMPOTENCY_CONFLICT`). |
+| `409` | The workflow is archived (`INVALID_STATE`), or the idempotency key was used with a different request, or is still in use by a request that hasn't finished (`IDEMPOTENCY_CONFLICT`). |
 | `422` | The input does not match the workflow `input_schema`. |
 
 See [Execution modes](/docs/concepts/execution-modes) for how idempotency works.

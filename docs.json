@@ -120,7 +120,8 @@
           "docs/reference/errors",
           "docs/reference/pagination",
           "docs/reference/limits-and-retention",
-          "docs/reference/versioning"
+          "docs/reference/versioning",
+          "docs/reference/changelog"
         ]
       },
       {

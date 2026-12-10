@@ -27,7 +27,7 @@ The rule: generate what can be derived from the contract, and have a person writ
 The workflow file is `.github/workflows/validate.yml`. It is named **Validate DOAIA** and runs on pull requests and on pushes to `main`. It has two checks:
 
 - **Lint OpenAPI.** Redocly lints the OpenAPI file against the rules in `redocly.yaml`, then bundles it to confirm every reference resolves.
-- **Validate Mintlify docs.** Mintlify validates the pages, the navigation, and the OpenAPI reference, then scans the docs for links that do not resolve.
+- **Validate Mintlify docs.** Mintlify validates the pages, the navigation, and the OpenAPI reference, then scans the docs for links that do not resolve. A small script also flags a short list of filler phrases and em dashes.
 
 On GitHub they appear as **Validate DOAIA / Lint OpenAPI** and **Validate DOAIA / Validate Mintlify docs**. The Mintlify GitHub app adds a third check, **Mintlify Deployment**, which builds a preview of the branch.
 
@@ -57,7 +57,7 @@ A check that never fails proves little, so the checks were tested on purpose. A 
 ## What the automated checks do not cover
 
 - They do not test the API, because no live service exists.
-- They do not check wording, tone, or terminology. A person does that against the [style guide](/docs/style-guide).
+- They only catch a short list of filler phrases. They do not check tone or terminology, so a person reads each page against the [style guide](/docs/style-guide).
 - They do not confirm that code samples run.
 
 ## Reuse this setup for another product

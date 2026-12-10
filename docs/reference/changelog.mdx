@@ -1,0 +1,23 @@
+---
+title: "Changelog"
+description: "What changed in the DOAIA v1 contract, newest first."
+keywords: ["changelog", "release notes", "contract changes"]
+---
+
+## 1.1.0
+
+This version settles questions the first one left open. Nothing that worked before stops working. A few cases that had no defined answer now have one.
+
+- A request body over 256 KB returns `413` with a new error code, `REQUEST_TOO_LARGE`.
+- `input_schema` supports a fixed list of keywords. A schema with any other keyword returns `422`.
+- The rule for `400` versus `422` is written down. A `400` means the request itself is wrong, and a `422` means the content failed validation.
+- A cursor that is malformed, was changed, or doesn't match the filters returns `400`.
+- A `429` means the request was not processed, so it is safe to send again after the `Retry-After` delay.
+- An idempotency key belongs to your account, and requests are compared by method, path and body. A second request that arrives while the first is still being processed returns `409 IDEMPOTENCY_CONFLICT`.
+- `GET /v1/runs` with a `workflow_id` that matches no workflow returns an empty page.
+
+Still undefined: what happens when a run's final result goes over 1 MB.
+
+## 1.0.0
+
+First version of the contract.

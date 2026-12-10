@@ -1,0 +1,57 @@
+name: Mock server
+
+on:
+  pull_request:
+    paths:
+      - "mock-server/**"
+      - "sdk/python/**"
+      - "openapi/openapi.yaml"
+      - "requirements/**"
+      - ".github/workflows/mock-server.yml"
+  push:
+    branches: [main]
+    paths:
+      - "mock-server/**"
+      - "sdk/python/**"
+      - "openapi/openapi.yaml"
+      - "requirements/**"
+      - ".github/workflows/mock-server.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mock-server-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test mock server
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.14"]
+    defaults:
+      run:
+        working-directory: mock-server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements/dev.lock
+      - name: Install pinned dependencies
+        working-directory: .
+        run: |
+          pip install -r requirements/dev.lock
+          pip install --no-deps -e sdk/python -e mock-server
+      - name: Lint
+        run: |
+          ruff check .
+          ruff format --check .
+      - name: Type check
+        run: mypy src
+      - name: Tests
+        run: pytest

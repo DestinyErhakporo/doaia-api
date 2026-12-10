@@ -30,9 +30,10 @@ Send an `Idempotency-Key` header on run creation so you can retry safely after a
 | --- | --- |
 | Same key, same request | The original response is returned, with `Idempotent-Replayed: true`. No new run is created. |
 | Same key, different request | `409 IDEMPOTENCY_CONFLICT`. |
+| Same key, first request still being processed | `409 IDEMPOTENCY_CONFLICT`. No second run is created. |
 | Key older than 24 hours | The key has expired and is treated as new. |
 
-Use a unique value per intended run, such as a UUID.
+Use a unique value per intended run, such as a UUID. A key belongs to your account, and a request is compared by its method, path and body, so using one key for two different workflows counts as a conflict. Only run creation accepts `Idempotency-Key` in v1.
 
 ## Related
 

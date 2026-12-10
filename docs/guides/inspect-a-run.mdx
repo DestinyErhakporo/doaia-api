@@ -86,4 +86,4 @@ Results are retained for 30 days.
 - `GET /v1/runs` lists runs across your account, newest first.
 - `GET /v1/workflows/{workflow_id}/runs` lists runs of one workflow.
 
-Both accept `status`, `created_after`, `created_before`, `limit` and `cursor`. See [Pagination](/docs/reference/pagination).
+Both accept `status`, `created_after`, `created_before`, `limit` and `cursor`. See [Pagination](/docs/reference/pagination). On `GET /v1/runs`, a `workflow_id` that matches no workflow returns an empty page.

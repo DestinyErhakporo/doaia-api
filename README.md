@@ -78,6 +78,10 @@ These checks validate the contract and the docs. They are not integration tests,
 - Contract behavior has been reviewed as design, not executed.
 - Numeric rate limits are not specified.
 
+## License
+
+MIT. See [LICENSE](LICENSE).
+
 ## Contributing
 
 Open an issue or pull request. Keep the OpenAPI file and the affected docs pages in the same change.
