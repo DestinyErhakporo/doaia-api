@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: DOAIA API
-  version: 1.1.0
+  version: 1.1.1
   summary: Conceptual AI workflow orchestration API (v1).
   description: |
     DOAIA is a **fictional, conceptual** REST API used as a documentation-engineering
@@ -23,7 +23,8 @@ info:
     - `400 INVALID_REQUEST` means the request itself is wrong: invalid JSON, a body that isn't an object,
       a missing, unknown or wrongly typed top-level field, or a bad query parameter or cursor.
     - `422 VALIDATION_ERROR` means the request is well formed but its content fails validation: the
-      `steps`, `outputs` or `input_schema` of a workflow, or the `input` of a run.
+      `steps`, `outputs` or `input_schema` of a workflow, a `name` or `description` outside its
+      length limits, or the `input` of a run.
 
 servers:
   - url: https://api.example.com
@@ -803,8 +804,9 @@ components:
               details: []
     ValidationError:
       description: >
-        The request is well formed, but the workflow definition (`steps`, `outputs`, `input_schema`)
-        or the run `input` fails validation (`VALIDATION_ERROR`).
+        The request is well formed, but its content fails validation: the workflow `steps`,
+        `outputs` or `input_schema`, a `name` or `description` outside its length limits, or the
+        run `input` (`VALIDATION_ERROR`). `details` names each field and the rule it broke.
       content:
         application/json:
           schema:

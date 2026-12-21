@@ -4,6 +4,10 @@ description: "What changed in the DOAIA v1 contract, newest first."
 keywords: ["changelog", "release notes", "contract changes"]
 ---
 
+## 1.1.1
+
+A `name` or `description` outside its length limits returns `422`, like other content that fails validation. The `details` array names the field and the rule it broke.
+
 ## 1.1.0
 
 This version settles questions the first one left open. Nothing that worked before stops working. A few cases that had no defined answer now have one.

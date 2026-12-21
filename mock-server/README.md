@@ -4,7 +4,7 @@ A local mock of the fictional DOAIA API. It follows the v1 contract in `openapi/
 
 ## Status
 
-The workflow endpoints work: list, create, get, update and archive. The run endpoints are the next phase, so `/v1/runs` paths answer 404 for now.
+All 12 endpoints work: workflows (list, create, get, update, archive) and runs (start, list, get, results, cancel, retry).
 
 ## Run it
 
@@ -15,11 +15,23 @@ python -m doaia_mock --port 8000
 
 It listens on 127.0.0.1 only. The local test token is `local_test_key`. Any other token, or none, gets a 401.
 
-## How it's built
+## How runs behave
 
-All the behavior lives in `MockApi`, which takes a plain request and returns a plain response. It doesn't know about any web framework, so the tests call it directly. `app.py` is a thin FastAPI layer that passes real HTTP requests to it.
+Nothing runs for real, and nothing waits. When a run is created the mock works out what every step would produce and how long it would take, then answers every later request from the clock.
 
-Time comes from a clock that the mock is given. Tests use a fake clock they move by hand, so nothing waits on real time.
+| Time since the run was created | Status |
+| --- | --- |
+| under 1 second | `queued` |
+| then 1 second per step | `running` |
+| after the last step | `succeeded`, or `failed` if a step failed |
+
+Simulated AI text always starts with `[mock]`. A step that reads an optional input field that wasn't sent fails with `STEP_FAILED`.
+
+A synchronous run doesn't actually wait. The mock decides whether the run fits inside the wait, answers 200 or 202, and treats that one run as having moved forward by that much time. The shared clock stays where it is.
+
+Cancelling takes effect one second after the request. If the run would have finished before then, it finishes normally. A run can be retried once, and only while it is `failed`.
+
+Runs, results and idempotency keys follow the retention rules in the contract: 30 days for runs and results, 24 hours for keys, measured on the mock's clock.
 
 ## Test controls
 
@@ -27,8 +39,15 @@ These exist only for testing and are not part of the DOAIA API. They are off unl
 
 - `POST /__mock/reset` clears everything and restores the three predefined workflows.
 - `POST /__mock/clock/advance` with `{"seconds": 60}` moves a fake clock forward. Start the mock with `--fake-clock` to use this.
-- `POST /__mock/scenario` with `{"kind": "rate-limit", "count": 2}` makes the next two requests fail. The kinds are `rate-limit`, `server-error` and `unavailable`. The rate-limit numbers are test values, not real limits.
+- `POST /__mock/scenario` with `{"kind": "rate-limit", "count": 2}` makes the next two requests fail. The kinds are `rate-limit`, `server-error` and `unavailable`. The rate-limit numbers are test values, not real limits. The kind `idempotency-in-progress` makes the next run request that carries an `Idempotency-Key` answer as if the first request were still being processed.
+- The `X-Mock-Scenario` header on a request that starts or retries a run shapes that run. Use `fail-step=<step_id>`, `slow=<seconds>` or `timeout`, and combine them with commas.
+
+## How it's built
+
+All the behavior lives in `MockApi`, which takes a plain request and returns a plain response. It doesn't know about any web framework, so the tests call it directly. `app.py` is a thin FastAPI layer that passes real HTTP requests to it.
+
+Time comes from a clock the mock is given. Tests use a fake clock they move by hand, so nothing waits on real time.
 
 ## Open questions
 
-C12: the contract doesn't say which status a `name` or `description` over its length limit gets. The mock returns 422, because the content failed validation. This needs a decision, and then a line in the contract.
+C6: the contract doesn't say what happens when a run's result is over 1 MB, so the mock doesn't simulate it.

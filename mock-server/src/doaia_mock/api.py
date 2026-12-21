@@ -4,14 +4,22 @@ on top for real HTTP.
 
 Requests for unknown paths or methods get a 404 in the usual error envelope. The contract defines
 no other answer, so the mock doesn't invent one.
+
+A synchronous run never really waits. The mock works out whether the run would finish inside the
+wait, answers accordingly, and treats that run as having moved forward by that much time. The shared
+clock is not touched.
 """
 
 from __future__ import annotations
 
+import copy
+import json
 import re
+from datetime import UTC, datetime
 from typing import Any
 
 from .clock import Clock, FakeClock, SystemClock, iso
+from .engine import plan_execution, timeline
 from .errors import (
     ApiError,
     detail,
@@ -30,10 +38,15 @@ from .errors import (
 from .http import HttpRequest, HttpResponse, JsonObject
 from .ids import Sequence
 from .pagination import DEFAULT_LIMIT, MAX_LIMIT, paginate
+from .runs import IdempotencyStore, RunRecord, RunStore
+from .scenarios import HEADER, Scenario, parse_scenario
+from .schema import validate_instance
 from .store import WorkflowRecord, WorkflowStore
 from .validation import (
+    DEFAULT_WAIT_SECONDS,
     MAX_BODY_BYTES,
     check_create_shape,
+    check_run_shape,
     check_update_shape,
     parse_body,
     validate_definition,
@@ -42,9 +55,16 @@ from .validation import (
 DEFAULT_TOKEN = "local_test_key"
 EMPTY_INPUT_SCHEMA: JsonObject = {"type": "object", "properties": {}}
 FAILURE_KINDS = ("rate-limit", "server-error", "unavailable")
+IN_PROGRESS = "idempotency-in-progress"
+RUN_STATUSES = ("queued", "running", "succeeded", "failed", "cancelled")
+TERMINAL = ("succeeded", "failed", "cancelled")
 
 _WORKFLOW_PATH = re.compile(r"/v1/workflows/([^/]+)")
+_WORKFLOW_RUNS = re.compile(r"/v1/workflows/([^/]+)/runs")
+_RUN_PATH = re.compile(r"/v1/runs/([^/]+)")
+_RUN_ACTION = re.compile(r"/v1/runs/([^/]+)/(results|cancel|retry)")
 _WORKFLOW_ID = re.compile(r"wf_[A-Za-z0-9_]+")
+_RUN_ID = re.compile(r"run_[A-Za-z0-9_]+")
 
 
 class MockApi:
@@ -65,11 +85,17 @@ class MockApi:
         self._ids = Sequence()
         self._request_ids = Sequence()
         self._store = WorkflowStore(self._clock, self._ids)
+        self._runs = RunStore(self._clock, self._ids)
+        self._keys = IdempotencyStore(self._clock)
         self._pending_failures: dict[str, int] = {}
+        self._in_progress_armed = 0
 
     def arm_failures(self, kind: str, count: int) -> None:
         """Make the next `count` requests fail in the given way. For tests only."""
-        self._pending_failures[kind] = count
+        if kind == IN_PROGRESS:
+            self._in_progress_armed = count
+        else:
+            self._pending_failures[kind] = count
 
     # ---- entry point
 
@@ -94,6 +120,14 @@ class MockApi:
                 return self._list_workflows(request)
             if method == "POST":
                 return self._create_workflow(request)
+        if path == "/v1/runs" and method == "GET":
+            return self._list_runs(request, None)
+        match = _WORKFLOW_RUNS.fullmatch(path)
+        if match:
+            if method == "POST":
+                return self._create_run(request, match.group(1))
+            if method == "GET":
+                return self._list_runs(request, match.group(1))
         match = _WORKFLOW_PATH.fullmatch(path)
         if match:
             workflow_id = match.group(1)
@@ -103,6 +137,18 @@ class MockApi:
                 return self._update_workflow(request, workflow_id)
             if method == "DELETE":
                 return self._archive_workflow(workflow_id)
+        match = _RUN_ACTION.fullmatch(path)
+        if match:
+            run_id, action = match.group(1), match.group(2)
+            if action == "results" and method == "GET":
+                return self._results(run_id)
+            if action == "cancel" and method == "POST":
+                return self._cancel(run_id)
+            if action == "retry" and method == "POST":
+                return self._retry(request, run_id)
+        match = _RUN_PATH.fullmatch(path)
+        if match and method == "GET":
+            return HttpResponse(200, self._find_run(match.group(1)).to_json(self._clock.now()))
         raise not_found()
 
     # ---- cross-cutting checks
@@ -141,10 +187,13 @@ class MockApi:
             raise not_found("The workflow was not found.")
         return record
 
-    # ---- workflows
+    def _find_run(self, run_id: str) -> RunRecord:
+        run = self._runs.get(run_id) if _RUN_ID.fullmatch(run_id) else None
+        if run is None or run.expired(self._clock.now()):
+            raise not_found("The run was not found.")
+        return run
 
-    def _list_workflows(self, request: HttpRequest) -> HttpResponse:
-        query = request.query
+    def _paging(self, query: dict[str, str]) -> tuple[int, str | None]:
         limit = DEFAULT_LIMIT
         if "limit" in query:
             try:
@@ -161,6 +210,18 @@ class MockApi:
             raise invalid_request(
                 "The cursor is not valid.", [detail("cursor", "Must be 1 to 512 characters.")]
             )
+        return limit, cursor
+
+    def _scenario(self, request: HttpRequest, step_ids: list[str]) -> Scenario:
+        if not self._controls:
+            return Scenario()
+        return parse_scenario(request.header(HEADER), step_ids)
+
+    # ---- workflows
+
+    def _list_workflows(self, request: HttpRequest) -> HttpResponse:
+        query = request.query
+        limit, cursor = self._paging(query)
         kind = query.get("type")
         if kind is not None and kind not in ("predefined", "custom"):
             raise invalid_request(
@@ -219,6 +280,196 @@ class MockApi:
             self._store.archive(record)
         return HttpResponse(204)
 
+    # ---- runs
+
+    def _create_run(self, request: HttpRequest, workflow_id: str) -> HttpResponse:
+        workflow = self._find(workflow_id)
+        body = self._read_body(request)
+        mode, wait, run_input = check_run_shape(body)
+        key = request.header("idempotency-key")
+        fingerprint = ""
+        if key is not None:
+            if not 1 <= len(key) <= 255:
+                raise invalid_request(
+                    "The Idempotency-Key header must be 1 to 255 characters.",
+                    [detail("Idempotency-Key", "Must be 1 to 255 characters.")],
+                )
+            fingerprint = json.dumps(
+                {"method": request.method.upper(), "path": request.path, "body": body},
+                sort_keys=True,
+            )
+            seen = self._keys.lookup(key)
+            if seen is not None:
+                if seen.fingerprint != fingerprint:
+                    raise ApiError(
+                        409,
+                        "IDEMPOTENCY_CONFLICT",
+                        "This Idempotency-Key was already used with a different request.",
+                    )
+                return HttpResponse(
+                    seen.status, copy.deepcopy(seen.body), {"Idempotent-Replayed": "true"}
+                )
+            if self._in_progress_armed > 0:
+                self._in_progress_armed -= 1
+                raise ApiError(
+                    409,
+                    "IDEMPOTENCY_CONFLICT",
+                    "The first request with this Idempotency-Key is still being processed.",
+                )
+        if workflow.status == "archived":
+            raise invalid_state("Archived workflows cannot start new runs.")
+        version = workflow.latest
+        problems = validate_instance(run_input, version.input_schema, "input")
+        if problems:
+            raise validation_error(problems, "The run input is invalid.")
+        scenario = self._scenario(request, [step["id"] for step in version.steps])
+        plan = plan_execution(version.steps, version.outputs, run_input, scenario)
+        end_offset, outcome = timeline(plan, len(version.steps), scenario)
+        limit = wait or DEFAULT_WAIT_SECONDS
+        finishes_in_time = mode == "sync" and end_offset <= limit
+        wait_seconds = 0.0
+        if mode == "sync":
+            wait_seconds = end_offset if finishes_in_time else float(limit)
+        run = self._runs.create(
+            workflow_id=workflow.id,
+            workflow_version=version.version,
+            execution_mode=mode,
+            attempt=1,
+            original_run_id=None,
+            run_input=copy.deepcopy(run_input),
+            plan=plan,
+            end_offset=end_offset,
+            outcome=outcome,
+            wait_seconds=wait_seconds,
+        )
+        result = run.to_json(self._clock.now())
+        status = 202
+        if finishes_in_time:
+            result["result"] = copy.deepcopy(plan.result) if outcome == "succeeded" else None
+            status = 200
+        if key is not None:
+            self._keys.remember(key, fingerprint, status, copy.deepcopy(result))
+        return HttpResponse(status, result)
+
+    def _list_runs(self, request: HttpRequest, workflow_id: str | None) -> HttpResponse:
+        if workflow_id is not None:
+            self._find(workflow_id)
+        query = request.query
+        limit, cursor = self._paging(query)
+        status = query.get("status")
+        if status is not None and status not in RUN_STATUSES:
+            raise invalid_request(
+                "The status parameter is not valid.",
+                [detail("status", f"Must be one of: {', '.join(RUN_STATUSES)}.")],
+            )
+        scope = workflow_id if workflow_id is not None else query.get("workflow_id")
+        if workflow_id is None and scope is not None and not _WORKFLOW_ID.fullmatch(scope):
+            raise invalid_request(
+                "The workflow_id parameter is not valid.",
+                [detail("workflow_id", "Not a workflow ID.")],
+            )
+        after = self._time(query, "created_after")
+        before = self._time(query, "created_before")
+        now = self._clock.now()
+        found = []
+        for run in self._runs.visible():
+            if scope is not None and run.workflow_id != scope:
+                continue
+            if status is not None and run.evaluate(now).status != status:
+                continue
+            if after is not None and run.created_at < after:
+                continue
+            if before is not None and run.created_at >= before:
+                continue
+            found.append(run)
+        fingerprint = "|".join(
+            [
+                "runs",
+                scope or "",
+                status or "",
+                query.get("created_after", ""),
+                query.get("created_before", ""),
+            ]
+        )
+        page, next_cursor, has_more = paginate(found, limit, cursor, fingerprint)
+        body = {
+            "data": [run.to_json(now) for run in page],
+            "pagination": {"limit": limit, "next_cursor": next_cursor, "has_more": has_more},
+        }
+        return HttpResponse(200, body)
+
+    @staticmethod
+    def _time(query: dict[str, str], name: str) -> datetime | None:
+        raw = query.get(name)
+        if raw is None:
+            return None
+        try:
+            parsed = datetime.fromisoformat(raw)
+        except ValueError:
+            raise invalid_request(
+                f"The {name} parameter is not valid.",
+                [detail(name, "Must be an ISO 8601 date and time.")],
+            ) from None
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+    def _results(self, run_id: str) -> HttpResponse:
+        run = self._find_run(run_id)
+        found = run.evaluate(self._clock.now())
+        if found.status == "succeeded":
+            body = {
+                "run_id": run.id,
+                "status": "succeeded",
+                "result": copy.deepcopy(run.plan.result),
+                "step_outputs": copy.deepcopy(run.plan.step_outputs),
+                "completed_at": iso(found.completed_at) if found.completed_at else None,
+            }
+            return HttpResponse(200, body)
+        if found.status in ("queued", "running"):
+            raise ApiError(409, "RUN_NOT_COMPLETED", "Results are not available yet.")
+        raise invalid_state("This run ended without results. Retrieve the run for failure details.")
+
+    def _cancel(self, run_id: str) -> HttpResponse:
+        run = self._find_run(run_id)
+        now = self._clock.now()
+        if run.evaluate(now).status in TERMINAL:
+            raise invalid_state("Only queued or running runs can be cancelled.")
+        if run.cancel_requested_at is None:
+            run.cancel_requested_at = run.view_time(now)
+        return HttpResponse(202, run.to_json(now))
+
+    def _retry(self, request: HttpRequest, run_id: str) -> HttpResponse:
+        run = self._find_run(run_id)
+        now = self._clock.now()
+        if run.evaluate(now).status != "failed":
+            raise invalid_state("Only failed runs can be retried.")
+        if run.retried:
+            raise invalid_state(
+                "This run was already retried. Retry the newest failed run in the chain."
+            )
+        workflow = self._find(run.workflow_id)
+        if workflow.status == "archived":
+            raise invalid_state("Archived workflows cannot start new runs.")
+        version = workflow.at_version(run.workflow_version)
+        if version is None:
+            raise internal_error()
+        scenario = self._scenario(request, [step["id"] for step in version.steps])
+        plan = plan_execution(version.steps, version.outputs, run.run_input, scenario)
+        end_offset, outcome = timeline(plan, len(version.steps), scenario)
+        again = self._runs.create(
+            workflow_id=run.workflow_id,
+            workflow_version=run.workflow_version,
+            execution_mode="async",
+            attempt=run.attempt + 1,
+            original_run_id=run.original_run_id or run.id,
+            run_input=copy.deepcopy(run.run_input),
+            plan=plan,
+            end_offset=end_offset,
+            outcome=outcome,
+            wait_seconds=0.0,
+        )
+        run.retried = True
+        return HttpResponse(202, again.to_json(now))
+
     # ---- test controls (only when switched on)
 
     def _control(self, method: str, path: str, request: HttpRequest) -> HttpResponse:
@@ -236,10 +487,11 @@ class MockApi:
         if path == "/__mock/scenario":
             body = self._read_body(request)
             kind, count = body.get("kind"), self._number(body, "count")
-            if kind not in FAILURE_KINDS:
-                allowed = ", ".join(FAILURE_KINDS)
+            kinds = (*FAILURE_KINDS, IN_PROGRESS)
+            if kind not in kinds:
                 raise invalid_request(
-                    "The scenario is not known.", [detail("kind", f"Use one of: {allowed}.")]
+                    "The scenario is not known.",
+                    [detail("kind", f"Use one of: {', '.join(kinds)}.")],
                 )
             self.arm_failures(str(kind), int(count))
             return HttpResponse(200, {"kind": kind, "count": int(count)})

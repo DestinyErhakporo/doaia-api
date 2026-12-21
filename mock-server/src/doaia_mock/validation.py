@@ -258,3 +258,34 @@ def validate_definition(
         else:
             found += _check_value(value, path, None, input_fields, index)
     return found
+
+
+RUN_FIELDS = ("execution_mode", "wait_timeout_seconds", "input")
+EXECUTION_MODES = ("sync", "async")
+DEFAULT_WAIT_SECONDS = 30
+
+
+def check_run_shape(body: JsonObject) -> tuple[str, int | None, JsonObject]:
+    """Check a request to start a run. Returns the mode, the wait, and the run input."""
+    problems: list[Detail] = []
+    for key in body:
+        if key not in RUN_FIELDS:
+            problems.append(detail(key, "Unknown field."))
+    if "input" not in body:
+        problems.append(detail("input", "This field is required."))
+    elif not isinstance(body["input"], dict):
+        problems.append(detail("input", "Must be an object."))
+    mode = body.get("execution_mode", "async")
+    if mode not in EXECUTION_MODES:
+        problems.append(detail("execution_mode", "Must be sync or async."))
+    wait = body.get("wait_timeout_seconds")
+    if "wait_timeout_seconds" in body:
+        if isinstance(wait, bool) or not isinstance(wait, int) or not 1 <= wait <= 30:
+            problems.append(detail("wait_timeout_seconds", "Must be a whole number from 1 to 30."))
+        elif mode != "sync":
+            problems.append(
+                detail("wait_timeout_seconds", "Valid only when execution_mode is sync.")
+            )
+    if problems:
+        raise invalid_request("The request body is not valid.", problems)
+    return str(mode), wait, body["input"]
