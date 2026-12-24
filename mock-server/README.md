@@ -42,6 +42,14 @@ These exist only for testing and are not part of the DOAIA API. They are off unl
 - `POST /__mock/scenario` with `{"kind": "rate-limit", "count": 2}` makes the next two requests fail. The kinds are `rate-limit`, `server-error` and `unavailable`. The rate-limit numbers are test values, not real limits. The kind `idempotency-in-progress` makes the next run request that carries an `Idempotency-Key` answer as if the first request were still being processed.
 - The `X-Mock-Scenario` header on a request that starts or retries a run shapes that run. Use `fail-step=<step_id>`, `slow=<seconds>` or `timeout`, and combine them with commas.
 
+## Contract tests
+
+`tests/contract/` checks the mock against `openapi/openapi.yaml`. There is a case for every response the contract documents. Each case makes the mock produce that response, then checks the status code, the body against the schema and the documented headers. `CONTRACT_COVERAGE.md` lists what is covered.
+
+That file is generated. Run `python scripts/contract_coverage.py` after the contract or the cases change. A test fails if the file is out of date.
+
+These tests show that the mock follows the contract. They say nothing about how a real DOAIA service would behave, because there isn't one.
+
 ## How it's built
 
 All the behavior lives in `MockApi`, which takes a plain request and returns a plain response. It doesn't know about any web framework, so the tests call it directly. `app.py` is a thin FastAPI layer that passes real HTTP requests to it.
