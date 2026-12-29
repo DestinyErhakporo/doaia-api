@@ -2,4 +2,25 @@
 
 A Python client for the fictional DOAIA API. It only talks to the local mock server in this repository. No live DOAIA service exists, and this package isn't published anywhere.
 
-Status: in progress. The models, the exceptions and the step helpers exist. The client that sends requests comes next.
+Status: in progress. The client covers all 12 operations. Retries, waiting for a run to finish and paging helpers come next.
+
+## Try it
+
+Start the mock server in one terminal:
+
+```bash
+python -m doaia_mock --port 8000
+```
+
+Then, in another:
+
+```python
+from doaia import DoaiaClient
+
+client = DoaiaClient(api_key="local_test_key", base_url="http://127.0.0.1:8000")
+run = client.runs.create("wf_trim_text", input={"text": "  hello  "}, mode="sync")
+print(run.status)
+print(client.runs.results(run.id).result)
+```
+
+Without a `base_url`, the client points at the placeholder host `https://api.example.com`, which doesn't exist.

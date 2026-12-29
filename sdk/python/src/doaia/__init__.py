@@ -1,5 +1,6 @@
 """Python client for the fictional DOAIA API (prototype). Works against the local mock only."""
 
+from .client import DoaiaClient
 from .errors import (
     APIError,
     APIValidationError,
@@ -42,6 +43,7 @@ __all__ = [
     "APIValidationError",
     "AuthenticationError",
     "ConflictError",
+    "DoaiaClient",
     "DoaiaConnectionError",
     "DoaiaError",
     "DoaiaTimeoutError",
