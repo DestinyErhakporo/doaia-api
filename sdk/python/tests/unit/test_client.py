@@ -1,6 +1,5 @@
-import json
+import uuid
 from datetime import UTC, datetime
-from typing import Any
 
 import httpx
 import pytest
@@ -28,40 +27,8 @@ from doaia import (
 )
 from doaia.models import RunList
 
+from .fakes import BASE, Server, client_for, reply
 from .spec import error_example, example
-
-BASE = "http://mock.test"
-
-
-class Server:
-    """A fake server. It hands out canned answers in order and remembers every request."""
-
-    def __init__(self, *answers: httpx.Response | Exception) -> None:
-        self.answers = list(answers)
-        self.requests: list[httpx.Request] = []
-
-    def __call__(self, request: httpx.Request) -> httpx.Response:
-        self.requests.append(request)
-        answer = self.answers.pop(0)
-        if isinstance(answer, Exception):
-            raise answer
-        return answer
-
-    @property
-    def last(self) -> httpx.Request:
-        return self.requests[-1]
-
-    def sent(self) -> Any:
-        return json.loads(self.last.content)
-
-
-def reply(status: int, body: Any = None, headers: dict[str, str] | None = None) -> httpx.Response:
-    return httpx.Response(status, json=body, headers=headers)
-
-
-def client_for(server: Server, **options: Any) -> DoaiaClient:
-    return DoaiaClient("test-key", base_url=BASE, transport=httpx.MockTransport(server), **options)
-
 
 # ---- every request
 
@@ -214,7 +181,7 @@ def test_an_async_run_returns_a_plain_run() -> None:
         and server.last.url.path == "/v1/workflows/wf_customer_onboarding/runs"
     )
     assert server.sent() == {"input": {"customer_name": "Alex"}}
-    assert "idempotency-key" not in server.last.headers
+    uuid.UUID(server.last.headers["idempotency-key"])  # one is made up for every call
     assert type(run) is Run and run.status == "queued"
 
 
@@ -240,7 +207,7 @@ def test_a_sync_run_whose_wait_ran_out_returns_a_plain_run() -> None:
     assert type(run) is Run
 
 
-def test_the_idempotency_key_is_sent_as_a_header() -> None:
+def test_your_own_idempotency_key_is_used_as_given() -> None:
     server = Server(reply(202, example("RunQueuedExample")))
     client_for(server).runs.create("wf_1", input={}, idempotency_key="onboarding-001")
     assert server.last.headers["idempotency-key"] == "onboarding-001"
