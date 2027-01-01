@@ -1,0 +1,529 @@
+---
+title: "Python SDK reference"
+description: "Every public method, helper, exception and model in the doaia package."
+keywords: ["python sdk", "reference", "DoaiaClient", "exceptions"]
+---
+
+import PrototypeNote from "/snippets/prototype-note.mdx";
+
+{/* This page is generated from the SDK source by scripts/generate_sdk_reference.py. Don't edit it by hand. */}
+
+<PrototypeNote />
+
+This page lists everything in the `doaia` package that you call or catch. Descriptions come from the code, so they match the version in this repository.
+
+## DoaiaClient
+
+```python
+DoaiaClient(
+    api_key: str | None = None,
+    *,
+    base_url: str | None = None,
+    timeout: float = 10.0,
+    max_retries: int = 2,
+    max_retry_seconds: float = 30.0,
+    transport: httpx.BaseTransport | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+    monotonic: Callable[[], float] = time.monotonic,
+)
+```
+
+Talks to a DOAIA server. In this prototype that means the local mock server.
+
+`base_url` defaults to the placeholder host from the docs, which does not exist. Point it at
+your local mock, for example `http://127.0.0.1:8000`, or set the `DOAIA_BASE_URL` variable.
+The API key comes from `api_key` or the `DOAIA_API_KEY` variable.
+
+Requests that are safe to repeat are retried up to `max_retries` times, waiting longer each
+time and honoring a `Retry-After` hint, and never for longer than `max_retry_seconds` in
+total. Requests that could create a duplicate are retried only when the server says it didn't
+process them. `sleep` and `monotonic` exist so tests can run without real waiting.
+
+One client per thread is the supported way to use it.
+
+`close()` releases the connection. You can also use the client in a `with` block.
+
+## Workflows
+
+### `client.workflows.list`
+
+```python
+client.workflows.list(
+    *,
+    limit: int | None = None,
+    cursor: str | None = None,
+    type: Literal['predefined', 'custom'] | None = None,
+    status: Literal['active', 'archived', 'all'] | None = None,
+) -> WorkflowList
+```
+
+One page of workflows, newest first. Archived ones are hidden unless you ask.
+
+### `client.workflows.list_all`
+
+```python
+client.workflows.list_all(
+    *,
+    page_size: int | None = None,
+    type: Literal['predefined', 'custom'] | None = None,
+    status: Literal['active', 'archived', 'all'] | None = None,
+) -> Iterator[WorkflowSummary]
+```
+
+Every workflow, one at a time. The next page is requested only when it's needed.
+
+### `client.workflows.create`
+
+```python
+client.workflows.create(
+    *,
+    name: str,
+    steps: Sequence[Mapping[str, Any]],
+    outputs: Mapping[str, Mapping[str, str]],
+    description: str | None = None,
+    input_schema: Mapping[str, Any] | None = None,
+) -> Workflow
+```
+
+Create a custom workflow. The request is checked here before anything is sent.
+
+### `client.workflows.get`
+
+```python
+client.workflows.get(workflow_id: str) -> Workflow
+```
+
+
+
+### `client.workflows.update`
+
+```python
+client.workflows.update(
+    workflow_id: str,
+    *,
+    name: str | None = None,
+    description: str | None = None,
+    input_schema: Mapping[str, Any] | None = None,
+    steps: Sequence[Mapping[str, Any]] | None = None,
+    outputs: Mapping[str, Mapping[str, str]] | None = None,
+) -> Workflow
+```
+
+Change a custom workflow. Only the fields you pass are sent, and each one replaces
+the old value as a whole. A successful update raises the version by one.
+
+### `client.workflows.archive`
+
+```python
+client.workflows.archive(workflow_id: str) -> None
+```
+
+Archive a custom workflow. Its history stays, but it can't start new runs. Archiving
+twice is harmless, which is why this one is retried like a read.
+
+### `client.workflows.runs`
+
+```python
+client.workflows.runs(
+    workflow_id: str,
+    *,
+    limit: int | None = None,
+    cursor: str | None = None,
+    status: Literal['queued', 'running', 'succeeded', 'failed', 'cancelled'] | None = None,
+    created_after: datetime | str | None = None,
+    created_before: datetime | str | None = None,
+) -> RunList
+```
+
+One page of this workflow's runs, newest first.
+
+### `client.workflows.runs_all`
+
+```python
+client.workflows.runs_all(
+    workflow_id: str,
+    *,
+    page_size: int | None = None,
+    status: Literal['queued', 'running', 'succeeded', 'failed', 'cancelled'] | None = None,
+    created_after: datetime | str | None = None,
+    created_before: datetime | str | None = None,
+) -> Iterator[Run]
+```
+
+Every run of this workflow, one at a time.
+
+## Runs
+
+### `client.runs.create`
+
+```python
+client.runs.create(
+    workflow_id: str,
+    *,
+    input: Mapping[str, Any],
+    mode: Literal['sync', 'async'] | None = None,
+    wait_timeout_seconds: int | None = None,
+    idempotency_key: str | None = None,
+) -> Run
+```
+
+Start a run.
+
+The default is an asynchronous run: you get the run back in the `queued` state and check on
+it later. With `mode="sync"` the server waits up to `wait_timeout_seconds` (1 to 30). If the
+run finishes in time you get a `RunWithResult`, otherwise a plain `Run` to check on.
+
+Every call carries an idempotency key, so a retry after a network failure can't start a
+second run. Pass your own `idempotency_key` to control it, for example to make a repeat of
+the same call later on safe too. Otherwise the SDK makes one up for each call and reuses it
+across that call's retries.
+
+### `client.runs.get`
+
+```python
+client.runs.get(run_id: str) -> Run
+```
+
+
+
+### `client.runs.list`
+
+```python
+client.runs.list(
+    *,
+    limit: int | None = None,
+    cursor: str | None = None,
+    status: Literal['queued', 'running', 'succeeded', 'failed', 'cancelled'] | None = None,
+    workflow_id: str | None = None,
+    created_after: datetime | str | None = None,
+    created_before: datetime | str | None = None,
+) -> RunList
+```
+
+One page of runs across your account, newest first.
+
+### `client.runs.list_all`
+
+```python
+client.runs.list_all(
+    *,
+    page_size: int | None = None,
+    status: Literal['queued', 'running', 'succeeded', 'failed', 'cancelled'] | None = None,
+    workflow_id: str | None = None,
+    created_after: datetime | str | None = None,
+    created_before: datetime | str | None = None,
+) -> Iterator[Run]
+```
+
+Every run, one at a time. The next page is requested only when it's needed.
+
+### `client.runs.results`
+
+```python
+client.runs.results(run_id: str) -> RunResult
+```
+
+The final result of a run that succeeded. Raises `RunNotCompletedError` if it hasn't
+finished, and `InvalidStateError` if it failed or was cancelled.
+
+### `client.runs.cancel`
+
+```python
+client.runs.cancel(run_id: str) -> Run
+```
+
+Ask for a run to be cancelled. The answer means the request was accepted. The run may
+still be `queued` or `running` for a moment, so check its status afterwards.
+
+### `client.runs.retry`
+
+```python
+client.runs.retry(run_id: str) -> Run
+```
+
+Retry a failed run as a new run. The original is kept.
+
+### `client.runs.wait`
+
+```python
+client.runs.wait(
+    run_id: str,
+    *,
+    timeout: float = 60.0,
+    poll_interval: float = 1.0,
+) -> Run
+```
+
+Check on a run until it reaches a final state, then return it.
+
+A run that failed or was cancelled is returned like any other, so look at its `status`
+and `failure`. If `timeout` seconds pass first, this raises `RunWaitTimeoutError`, which
+carries the last state it saw. Errors from the server are raised, never swallowed. A
+cancellation that was only requested doesn't count: the run isn't cancelled until its
+status says so.
+
+### `client.runs.create_and_wait`
+
+```python
+client.runs.create_and_wait(
+    workflow_id: str,
+    *,
+    input: Mapping[str, Any],
+    timeout: float = 60.0,
+    poll_interval: float = 1.0,
+    idempotency_key: str | None = None,
+) -> Run
+```
+
+Start a run and wait for it to finish. This is `create` followed by `wait`, nothing more.
+
+## Step helpers
+
+These build the plain dictionaries the API expects. You can write steps by hand instead.
+
+### `ref`
+
+```python
+ref(path: str) -> dict[str, str]
+```
+
+Point at the run input (`input.field`) or an earlier step (`steps.step_id.output.field`).
+
+### `ai_generate`
+
+```python
+ai_generate(
+    step_id: str,
+    *,
+    prompt: str | Mapping[str, str],
+    instruction: str | None = None,
+) -> dict[str, Any]
+```
+
+Generate text from a prompt.
+
+`prompt` is a string or a `ref()`. Add an `instruction` to say how the text should be written.
+The step's output field is `text`.
+
+### `ai_summarize`
+
+```python
+ai_summarize(
+    step_id: str,
+    *,
+    text: str | Mapping[str, str],
+    max_words: int | None = None,
+) -> dict[str, Any]
+```
+
+Summarize a piece of text.
+
+`text` is a string or a `ref()`. `max_words` sets the length limit, from 1 to 1000. Leave it
+out to use the server's default. The step's output field is `summary`.
+
+### `data_transform`
+
+```python
+data_transform(
+    step_id: str,
+    *,
+    value: str | Mapping[str, str],
+    operation: str,
+) -> dict[str, Any]
+```
+
+Change a string without calling a model.
+
+`operation` is `uppercase`, `lowercase` or `trim`. `value` is a string or a `ref()`. The
+step's output field is `value`.
+
+## Exceptions
+
+Every exception the SDK raises on purpose extends `DoaiaError`.
+
+```text
+DoaiaError
+|-- TransportError              no usable response arrived
+|   |-- DoaiaConnectionError
+|   `-- DoaiaTimeoutError
+|-- RunWaitTimeoutError         runs.wait() ran out of time
+`-- APIError                    the API answered with an error
+    |-- InvalidRequestError     400
+    |-- AuthenticationError     401
+    |-- ForbiddenError          403
+    |-- NotFoundError           404
+    |-- ConflictError           409
+    |   |-- InvalidStateError
+    |   |-- RunNotCompletedError
+    |   `-- IdempotencyConflictError
+    |-- RequestTooLargeError    413
+    |-- APIValidationError      422
+    |-- RateLimitError          429
+    `-- ServerError             500, 503
+```
+
+`APIValidationError` is not called ValidationError so it can't be confused with Pydantic's.
+
+| Exception | Extends | When it is raised |
+| --- | --- | --- |
+| `DoaiaError` | `Exception` | Base class for everything the SDK raises on purpose. |
+| `TransportError` | `DoaiaError` | The request failed before a usable response came back. |
+| `DoaiaConnectionError` | `TransportError` | The server couldn't be reached. |
+| `DoaiaTimeoutError` | `TransportError` | The server didn't answer in time. |
+| `RunWaitTimeoutError` | `DoaiaError` | `runs.wait()` ran out of time. `run` is the last state it saw, if it saw one. |
+| `APIError` | `DoaiaError` | The API answered with an error. Keeps whatever the server sent. |
+| `InvalidRequestError` | `APIError` | 400. The request itself was wrong. |
+| `AuthenticationError` | `APIError` | 401. The API key is missing or not accepted. |
+| `ForbiddenError` | `APIError` | 403. The key is valid but the action isn't allowed, such as changing a predefined workflow. |
+| `NotFoundError` | `APIError` | 404. The resource doesn't exist, has expired, or isn't visible to you. |
+| `ConflictError` | `APIError` | 409. The request clashes with the current state of the resource. |
+| `InvalidStateError` | `ConflictError` | The action isn't valid for the resource's current state. |
+| `RunNotCompletedError` | `ConflictError` | Results were asked for before the run finished. |
+| `IdempotencyConflictError` | `ConflictError` | The idempotency key was used with a different request, or the first request is still running. |
+| `RequestTooLargeError` | `APIError` | 413. The request body is over the size limit. |
+| `APIValidationError` | `APIError` | 422. The request is well formed, but its content failed validation. See `details`. |
+| `RateLimitError` | `APIError` | 429. Too many requests. `retry_after` is the number of seconds to wait, if the server said. |
+| `ServerError` | `APIError` | 500 or 503. Something went wrong on the server's side. |
+
+- `RunWaitTimeoutError` has the attributes `run` and `timeout`.
+- `APIError` has the attributes `status`, `code`, `message`, `request_id`, `details` and `headers`.
+- `RateLimitError` has the attribute `retry_after`.
+
+## Models
+
+Responses are checked as they arrive. A field with the wrong type raises a Pydantic `ValidationError`. A field the SDK doesn't know about is kept in `model_extra`.
+
+### Responses
+
+#### `Workflow`
+
+| Field | Type | Default |
+| --- | --- | --- |
+| `input_schema` | `dict[str, Any]` | required |
+| `steps` | `list[Step]` | required |
+| `outputs` | `dict[str, Reference]` | required |
+
+#### `WorkflowSummary`
+
+| Field | Type | Default |
+| --- | --- | --- |
+| `id` | `str` | required |
+| `name` | `str` | required |
+| `description` | `str` | required |
+| `type` | `Literal['predefined', 'custom']` | required |
+| `status` | `Literal['active', 'archived']` | required |
+| `version` | `int` | required |
+| `created_at` | `datetime` | required |
+| `updated_at` | `datetime` | required |
+
+#### `WorkflowList`
+
+| Field | Type | Default |
+| --- | --- | --- |
+| `data` | `list[WorkflowSummary]` | required |
+| `pagination` | `Pagination` | required |
+
+#### `Run`
+
+| Field | Type | Default |
+| --- | --- | --- |
+| `id` | `str` | required |
+| `workflow_id` | `str` | required |
+| `workflow_version` | `int` | required |
+| `status` | `Literal['queued', 'running', 'succeeded', 'failed', 'cancelled']` | required |
+| `execution_mode` | `Literal['sync', 'async']` | required |
+| `attempt` | `int` | required |
+| `original_run_id` | `str \| None` | required |
+| `created_at` | `datetime` | required |
+| `started_at` | `datetime \| None` | required |
+| `completed_at` | `datetime \| None` | required |
+| `cancel_requested_at` | `datetime \| None` | required |
+| `failure` | `RunFailure \| None` | required |
+
+#### `RunWithResult`
+
+What a synchronous run returns when it finishes inside the wait.
+
+| Field | Type | Default |
+| --- | --- | --- |
+| `result` | `dict[str, Any] \| None` | required |
+
+#### `RunResult`
+
+| Field | Type | Default |
+| --- | --- | --- |
+| `run_id` | `str` | required |
+| `status` | `Literal['succeeded']` | required |
+| `result` | `dict[str, Any]` | required |
+| `step_outputs` | `dict[str, dict[str, Any]]` | required |
+| `completed_at` | `datetime` | required |
+
+#### `RunList`
+
+| Field | Type | Default |
+| --- | --- | --- |
+| `data` | `list[Run]` | required |
+| `pagination` | `Pagination` | required |
+
+#### `RunFailure`
+
+| Field | Type | Default |
+| --- | --- | --- |
+| `code` | `Literal['STEP_FAILED', 'EXECUTION_TIMEOUT', 'INTERNAL_ERROR']` | required |
+| `message` | `str` | required |
+| `step_id` | `str \| None` | required |
+
+#### `Pagination`
+
+| Field | Type | Default |
+| --- | --- | --- |
+| `limit` | `int` | required |
+| `next_cursor` | `str \| None` | required |
+| `has_more` | `bool` | required |
+
+#### `ErrorDetail`
+
+| Field | Type | Default |
+| --- | --- | --- |
+| `field` | `str` | required |
+| `message` | `str` | required |
+
+#### `Reference`
+
+Reads a value from the run input or from an earlier step's output.
+
+| Field | Type | Default |
+| --- | --- | --- |
+| `ref` | `str` | required |
+
+### Requests
+
+The SDK builds these for you and checks them before sending. They live in `doaia.models`.
+
+#### `WorkflowCreateRequest`
+
+| Field | Type | Default |
+| --- | --- | --- |
+| `name` | `str` | required |
+| `description` | `str \| None` | `None` |
+| `input_schema` | `dict[str, Any] \| None` | `None` |
+| `steps` | `list[Step]` | required |
+| `outputs` | `dict[str, Reference]` | required |
+
+#### `WorkflowUpdateRequest`
+
+| Field | Type | Default |
+| --- | --- | --- |
+| `name` | `str \| None` | `None` |
+| `description` | `str \| None` | `None` |
+| `input_schema` | `dict[str, Any] \| None` | `None` |
+| `steps` | `list[Step] \| None` | `None` |
+| `outputs` | `dict[str, Reference] \| None` | `None` |
+
+#### `RunCreateRequest`
+
+| Field | Type | Default |
+| --- | --- | --- |
+| `execution_mode` | `Literal['sync', 'async'] \| None` | `None` |
+| `wait_timeout_seconds` | `int \| None` | `None` |
+| `input` | `dict[str, Any]` | required |

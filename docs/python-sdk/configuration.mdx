@@ -1,0 +1,71 @@
+---
+title: "Configure the client"
+description: "Set the API key, base URL, timeout and retry limits on DoaiaClient."
+keywords: ["python sdk", "configuration", "api key", "base_url", "timeout", "retries"]
+---
+
+import PrototypeNote from "/snippets/prototype-note.mdx";
+
+<PrototypeNote />
+
+`DoaiaClient` takes its settings as keyword arguments, and two of them can also come from environment variables. Every argument has a default except the API key.
+
+## API key
+
+Pass the key as `api_key`, or set the `DOAIA_API_KEY` environment variable. A key you pass in the code wins over the variable. If neither is set, the constructor raises `ValueError` before anything is sent.
+
+The local mock server accepts one key, `local_test_key`. Any other key gets `401 UNAUTHENTICATED`, which the SDK raises as `AuthenticationError`. The SDK doesn't retry a `401`.
+
+## Base URL
+
+Pass `base_url`, or set `DOAIA_BASE_URL`. A trailing slash is ignored.
+
+The default is `https://api.example.com`. That's a placeholder from the documentation, and no server answers there. Always point the client at your local mock, for example `http://127.0.0.1:8000`.
+
+```bash
+export DOAIA_API_KEY=local_test_key
+export DOAIA_BASE_URL=http://127.0.0.1:8000
+```
+
+```python
+from doaia import DoaiaClient
+
+client = DoaiaClient()
+```
+
+## Timeout
+
+`timeout` is in seconds and defaults to `10.0`. It applies to each phase of a request: connecting, sending and waiting for the answer. A request that goes over raises `DoaiaTimeoutError`.
+
+A synchronous run has its own wait on the server side. That's the `wait_timeout_seconds` argument of `client.runs.create`, from 1 to 30 seconds. Keep `timeout` longer than the wait you ask for.
+
+## Retries
+
+`max_retries` is the number of extra tries after the first one, and defaults to `2`. `max_retry_seconds` caps the total time spent waiting between tries, and defaults to `30.0`. Set `max_retries=0` to turn retrying off.
+
+Which failures get retried depends on the operation. Reads, archiving and run creation are retried after `429`, `500` and `503` responses and after network failures. Creating or updating a workflow, cancelling a run and retrying a run are retried only after `429`, because after any other failure the SDK can't know whether the server already did the work. The [reference](/docs/python-sdk/reference#doaiaclient) describes the waits and the idempotency key.
+
+## Closing the client
+
+The client holds a connection pool. Close it when you're done, or use it in a `with` block, which closes it for you.
+
+```python
+# doaia-test: run
+from doaia import DoaiaClient
+
+with DoaiaClient(api_key="local_test_key", base_url="http://127.0.0.1:8000") as client:
+    page = client.workflows.list()
+    print([workflow.id for workflow in page.data])
+```
+
+On a freshly started mock, this prints the three predefined workflows, newest first:
+
+```text
+['wf_trim_text', 'wf_generate_text', 'wf_summarize_text']
+```
+
+Use one client per thread. Sharing a client between threads isn't supported.
+
+## Settings for tests
+
+`transport`, `sleep` and `monotonic` exist so tests can replace the network and the clock. The SDK's own tests pass a transport that talks to the mock in the same process, and a `sleep` that moves the mock's fake clock, so waiting takes no real time. You don't need them in normal use.
