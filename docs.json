@@ -83,6 +83,15 @@
         ]
       },
       {
+        "group": "Python SDK",
+        "pages": [
+          "docs/python-sdk/overview",
+          "docs/python-sdk/quickstart",
+          "docs/python-sdk/configuration",
+          "docs/python-sdk/reference"
+        ]
+      },
+      {
         "group": "API reference",
         "openapi": {
           "source": "openapi/openapi.yaml",

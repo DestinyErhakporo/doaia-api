@@ -1,0 +1,128 @@
+---
+title: "Python SDK quickstart"
+description: "Install the SDK from the repository, start the mock server and run a workflow."
+keywords: ["python sdk", "quickstart", "install", "mock server"]
+---
+
+import PrototypeNote from "/snippets/prototype-note.mdx";
+
+<PrototypeNote />
+
+You'll install the SDK and the mock server, run one of the predefined workflows, then create and run a workflow of your own. It takes about five minutes.
+
+## Prerequisites
+
+- Python 3.11 or later.
+- Git.
+
+<Steps>
+  <Step title="Install the packages">
+    Clone the repository, create a virtual environment and install both packages in it:
+
+    ```bash
+    git clone https://github.com/DestinyErhakporo/doaia-api.git
+    cd doaia-api
+    python3 -m venv .venv
+    source .venv/bin/activate
+    pip install -e ./sdk/python -e ./mock-server
+    ```
+
+    The `-e` flag installs each package in editable mode, so it runs straight from the repository. Neither package is on PyPI. To get the exact versions that CI tests with, run `bash scripts/dev_setup.sh` instead.
+  </Step>
+
+  <Step title="Start the mock server">
+    In a second terminal, activate the same environment and start the server:
+
+    ```bash
+    source .venv/bin/activate
+    python -m doaia_mock --port 8000
+    ```
+
+    It listens on `127.0.0.1` only and accepts one API key, `local_test_key`. Leave it running.
+  </Step>
+
+  <Step title="Run a predefined workflow">
+    The mock includes three predefined workflows. `wf_trim_text` removes whitespace from both ends of a string.
+
+    ```python
+    # doaia-test: run
+    from doaia import DoaiaClient
+
+    client = DoaiaClient(api_key="local_test_key", base_url="http://127.0.0.1:8000")
+
+    run = client.runs.create("wf_trim_text", input={"text": "  hello  "}, mode="sync")
+    print(run.status)
+    print(client.runs.results(run.id).result)
+    ```
+
+    ```text
+    succeeded
+    {'text': 'hello'}
+    ```
+
+    With `mode="sync"` the server waits for the run and returns it with its result, up to 30 seconds by default. The default mode is asynchronous, which returns the run immediately in the `queued` state.
+  </Step>
+
+  <Step title="Create and run your own workflow">
+    This workflow generates a welcome message from a customer's name, then trims it. The `ref()` helper points a step at the run input or at an earlier step's output.
+
+    ```python
+    # doaia-test: run
+    from doaia import DoaiaClient, ai_generate, data_transform, ref
+
+    client = DoaiaClient(api_key="local_test_key", base_url="http://127.0.0.1:8000")
+
+    workflow = client.workflows.create(
+        name="Customer onboarding",
+        description="Drafts a short welcome message for a new customer.",
+        input_schema={
+            "type": "object",
+            "properties": {"customer_name": {"type": "string"}},
+            "required": ["customer_name"],
+        },
+        steps=[
+            ai_generate(
+                "generate_welcome",
+                prompt=ref("input.customer_name"),
+                instruction="Write a two-sentence welcome message.",
+            ),
+            data_transform(
+                "tidy_welcome",
+                value=ref("steps.generate_welcome.output.text"),
+                operation="trim",
+            ),
+        ],
+        outputs={"welcome_message": ref("steps.tidy_welcome.output.value")},
+    )
+    print(workflow.id, workflow.version)
+
+    run = client.runs.create_and_wait(workflow.id, input={"customer_name": "Alex"})
+    print(run.status)
+    print(client.runs.results(run.id).result)
+    ```
+
+    ```text
+    wf_000000000001 1
+    succeeded
+    {'welcome_message': '[mock] Write a two-sentence welcome message. Alex'}
+    ```
+
+    The workflow ID depends on how many workflows you've created since you started the mock. The AI steps don't call a model. They return text that starts with `[mock]`, so you can see the steps working together. The mock takes one second to queue a run and one second per step, so `create_and_wait` returns after about three seconds.
+  </Step>
+
+  <Step title="Stop the mock server">
+    Press Ctrl+C in the terminal where it's running. The mock keeps everything in memory, so stopping it clears all workflows and runs.
+  </Step>
+</Steps>
+
+## If something goes wrong
+
+- `AuthenticationError`: the mock accepts only `local_test_key`. Check the `api_key` you passed.
+- `DoaiaConnectionError`: the mock isn't running, or its port doesn't match the port in `base_url`.
+- "Address already in use" when starting the mock: another copy is still running on that port. Stop it, or start the new one with `--port 8001` and change `base_url` to match.
+- `ModuleNotFoundError: No module named 'doaia'`: the virtual environment isn't active. Run `source .venv/bin/activate`.
+
+## Next steps
+
+- [Configure the client](/docs/python-sdk/configuration) to change the base URL, timeouts and retries.
+- [SDK reference](/docs/python-sdk/reference) for every method and exception.

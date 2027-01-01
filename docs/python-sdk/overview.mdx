@@ -1,0 +1,37 @@
+---
+title: "Python SDK overview"
+description: "What the DOAIA Python SDK covers, how it behaves, and what it leaves out."
+keywords: ["python sdk", "doaia package", "client"]
+---
+
+import PrototypeNote from "/snippets/prototype-note.mdx";
+
+<PrototypeNote />
+
+The `doaia` package is a Python client for the DOAIA API. It has one method for each of the 12 operations, checks requests before it sends them, and returns typed objects instead of raw JSON. In this repository it talks to the local mock server, because no live DOAIA service exists.
+
+## What the SDK does
+
+- Every operation in the OpenAPI contract has a method. Workflows are under `client.workflows` and runs are under `client.runs`.
+- Responses come back as Pydantic models, so you read `run.status` instead of `body["status"]`. A response that doesn't match the contract raises an error and doesn't pass through quietly.
+- Requests are checked before they leave your machine. A workflow with an unknown step type, or a name over 120 characters, raises an error without touching the network.
+- Error responses become exceptions that carry the status code, the error code, the request ID and the field details. Network failures are a separate branch, so you can tell "the server said no" from "no answer arrived".
+- Requests that are safe to repeat are retried with growing waits. Run creation carries an idempotency key, so a retry can't start a second run.
+- `client.runs.wait()` checks on a run until it finishes, and the `list_all` methods walk every page for you.
+
+## What it doesn't do
+
+- It isn't published to a package registry. You install it from this repository.
+- It has no async client. Every call blocks until the answer arrives.
+- It needs Python 3.11 or later.
+- It can't reach a real service, because there isn't one.
+
+## How it's tested
+
+The mock server's tests check every response it can produce against the OpenAPI file. The SDK's tests run against the mock in two ways: in the same process with a fake clock, and over a real local connection. Both run in CI whenever the SDK or the mock changes.
+
+## Where to go next
+
+- [Quickstart](/docs/python-sdk/quickstart): install the packages and run a workflow.
+- [Configure the client](/docs/python-sdk/configuration): API key, base URL, timeouts and retries.
+- [SDK reference](/docs/python-sdk/reference): every method, helper, exception and model.

@@ -46,3 +46,5 @@ jobs:
         run: npx mint broken-links
       - name: Check wording
         run: python3 scripts/check_wording.py
+      - name: Check the SDK reference is current
+        run: python3 scripts/generate_sdk_reference.py --check
