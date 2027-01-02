@@ -1,0 +1,131 @@
+---
+title: "Handle errors"
+description: "Which exceptions the SDK raises, how to tell an API error from a network failure, and how to read the details."
+keywords: ["python sdk", "errors", "exceptions", "APIError", "TransportError", "validation"]
+---
+
+import PrototypeNote from "/snippets/prototype-note.mdx";
+
+<PrototypeNote />
+
+The SDK raises its own exceptions for everything that can go wrong on purpose. They all extend `DoaiaError`, so one `except DoaiaError` catches them all. Underneath, they split into branches that mean different things.
+
+## Two questions to ask
+
+Did the server answer? If it did, and the answer was an error, you get an `APIError`. If no usable answer arrived, you get a `TransportError`. The two branches don't overlap.
+
+- An `APIError` means the server received the request and refused or failed it. It carries `status`, `code`, `message`, `request_id`, `details` and `headers`.
+- A `TransportError` means the request failed on the way: `DoaiaConnectionError` when the server couldn't be reached, and `DoaiaTimeoutError` when it didn't answer in time. You don't know whether the server did the work.
+
+```python
+from doaia import APIError, DoaiaError, TransportError
+
+try:
+    run = client.runs.create("wf_trim_text", input={"text": " hi "})
+except APIError as error:
+    print("The server said no:", error)
+except TransportError as error:
+    print("No answer arrived:", error)
+except DoaiaError as error:
+    print("Some other SDK problem:", error)
+```
+
+`str(error)` for an API error reads like `404 RESOURCE_NOT_FOUND: The run was not found. (request req_00000003)`.
+
+## Catch the specific error
+
+`APIError` has one subclass for each kind of answer, so you can handle the ones you expect and let the rest rise.
+
+| Exception | Status | Usual cause |
+| --- | --- | --- |
+| `InvalidRequestError` | 400 | A malformed body, an unknown field, a bad query parameter or a bad cursor. |
+| `AuthenticationError` | 401 | A missing or wrong API key. |
+| `ForbiddenError` | 403 | Changing or archiving a predefined workflow. |
+| `NotFoundError` | 404 | An ID that doesn't exist, or a run older than 30 days. |
+| `ConflictError` | 409 | The request clashes with the current state. It has three subclasses, below. |
+| `RequestTooLargeError` | 413 | A body over 256 KB. |
+| `APIValidationError` | 422 | The content failed validation. Read `details`. |
+| `RateLimitError` | 429 | Too many requests. `retry_after` says how long to wait. |
+| `ServerError` | 500, 503 | A failure on the server's side. |
+
+The three kinds of conflict are separate classes, because they call for different reactions: `InvalidStateError` (the action doesn't fit the current state, such as updating an archived workflow), `RunNotCompletedError` (results asked for too early) and `IdempotencyConflictError` (see [Retries and idempotency](/docs/python-sdk/retries-and-idempotency)).
+
+```python
+# doaia-test: run
+from doaia import DoaiaClient, NotFoundError
+
+client = DoaiaClient(api_key="local_test_key", base_url="http://127.0.0.1:8000")
+
+try:
+    client.runs.get("run_missing")
+except NotFoundError as error:
+    print(error.status, error.code)
+    print(error.request_id is not None)
+```
+
+```text
+404 RESOURCE_NOT_FOUND
+True
+```
+
+Quote `request_id` when you report a problem. Every error response has one, and it identifies that exact request in the server's logs.
+
+## Read validation details
+
+A `422` says the request was well formed but its content was wrong. `error.details` lists each problem as an `ErrorDetail` with a `field` and a `message`. The field is a path into your request, such as `steps[0].input.prompt` or `input.customer_name`.
+
+```python
+# doaia-test: run
+from doaia import APIValidationError, DoaiaClient, ai_generate, data_transform, ref
+
+client = DoaiaClient(api_key="local_test_key", base_url="http://127.0.0.1:8000")
+
+try:
+    client.workflows.create(
+        name="Points forward",
+        steps=[
+            ai_generate("first", prompt=ref("steps.second.output.value")),
+            data_transform("second", value="x", operation="trim"),
+        ],
+        outputs={"out": ref("steps.second.output.value")},
+    )
+except APIValidationError as error:
+    for detail in error.details:
+        print(detail.field, "-", detail.message)
+```
+
+```text
+steps[0].input.prompt - References an output of a step that is not declared earlier.
+```
+
+## Problems the SDK finds before sending
+
+The SDK checks your request before it goes out, using Pydantic. Those problems raise `pydantic.ValidationError`, not an `APIError`, and no request is made. The same happens in reverse: if a response doesn't match the contract, the SDK raises `pydantic.ValidationError` rather than handing you data it can't vouch for.
+
+```python
+# doaia-test: run
+from pydantic import ValidationError
+
+from doaia import DoaiaClient, ai_generate, ref
+
+client = DoaiaClient(api_key="local_test_key", base_url="http://127.0.0.1:8000")
+
+try:
+    client.workflows.create(
+        name="n" * 121,
+        steps=[ai_generate("a", prompt="hi")],
+        outputs={"o": ref("steps.a.output.text")},
+    )
+except ValidationError as error:
+    print(error.error_count(), "problem found before anything was sent")
+```
+
+```text
+1 problem found before anything was sent
+```
+
+The SDK's own validation error is named `APIValidationError` so it can't be confused with Pydantic's.
+
+## Rate limits
+
+A `RateLimitError` that reaches you has already been retried. The SDK waited as the server asked and tried again until it ran out of retries. `error.retry_after` is the last wait the server requested, in seconds, and `error.headers` holds the rate limit headers with lower-case names.

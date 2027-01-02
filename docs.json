@@ -88,6 +88,12 @@
           "docs/python-sdk/overview",
           "docs/python-sdk/quickstart",
           "docs/python-sdk/configuration",
+          "docs/python-sdk/write-steps",
+          "docs/python-sdk/wait-for-runs",
+          "docs/python-sdk/paging",
+          "docs/python-sdk/handle-errors",
+          "docs/python-sdk/retries-and-idempotency",
+          "docs/python-sdk/test-against-the-mock",
           "docs/python-sdk/reference"
         ]
       },

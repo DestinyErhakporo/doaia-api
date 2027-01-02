@@ -1,0 +1,79 @@
+---
+title: "Page through lists"
+description: "Read one page at a time with list methods, or walk every item with list_all."
+keywords: ["python sdk", "pagination", "list_all", "cursor", "runs_all"]
+---
+
+import PrototypeNote from "/snippets/prototype-note.mdx";
+
+<PrototypeNote />
+
+Every list in the API comes back one page at a time, newest first. The SDK gives you both ways to read them: a method for a single page, and a method that walks all the pages for you.
+
+## One page at a time
+
+`client.workflows.list`, `client.runs.list` and `client.workflows.runs` each return one page. The page has `data`, a list of items, and `pagination`, which holds `limit`, `has_more` and `next_cursor`. Pass `limit` for the page size (1 to 100, and 20 by default) and pass `cursor` to get the page after one you already have.
+
+```python
+page = client.workflows.list(limit=2)
+print(len(page.data), page.pagination.has_more)
+
+if page.pagination.has_more:
+    next_page = client.workflows.list(limit=2, cursor=page.pagination.next_cursor)
+```
+
+A cursor belongs to the filters it was made with. Using it with different filters raises `InvalidRequestError`.
+
+## Every item
+
+The `list_all` methods return an iterator over every item. They request a page only when the loop needs the next item, so stopping early saves requests.
+
+| Method | Items | Filters |
+| --- | --- | --- |
+| `client.workflows.list_all` | Workflow summaries | `type`, `status` |
+| `client.runs.list_all` | Runs | `status`, `workflow_id`, `created_after`, `created_before` |
+| `client.workflows.runs_all` | Runs of one workflow | `status`, `created_after`, `created_before` |
+
+Each one takes `page_size` for the number of items per request.
+
+```python
+# doaia-test: run
+from doaia import DoaiaClient, data_transform, ref
+
+client = DoaiaClient(api_key="local_test_key", base_url="http://127.0.0.1:8000")
+
+for number in range(5):
+    client.workflows.create(
+        name=f"Example {number}",
+        steps=[data_transform("tidy", value="x", operation="trim")],
+        outputs={"out": ref("steps.tidy.output.value")},
+    )
+
+names = [workflow.name for workflow in client.workflows.list_all(type="custom", page_size=2)]
+print(names)
+```
+
+```text
+['Example 4', 'Example 3', 'Example 2', 'Example 1', 'Example 0']
+```
+
+This prints five names from three requests, because the page size is 2. On a mock that has been running for a while, the list also includes any custom workflows you created earlier.
+
+## Filters
+
+Workflows: `type` is `predefined` or `custom`. `status` is `active` (the default), `archived` or `all`, so archived workflows stay hidden unless you ask.
+
+Runs: `status` is one of the five run states. `created_after` and `created_before` take a timezone-aware `datetime` or an ISO 8601 string. `created_after` includes the moment you give, and `created_before` doesn't. The status filter uses the state each run is in right now.
+
+```python
+from datetime import UTC, datetime, timedelta
+
+yesterday = datetime.now(UTC) - timedelta(days=1)
+failed = list(client.runs.list_all(status="failed", created_after=yesterday))
+```
+
+## Limits to know
+
+Runs and their results are kept for 30 days. After that they disappear from lists, and `client.runs.get` raises `NotFoundError`.
+
+If a server says there are more pages but gives no new cursor, `list_all` raises `DoaiaError` instead of looping forever.

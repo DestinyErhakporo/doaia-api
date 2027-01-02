@@ -1,0 +1,101 @@
+---
+title: "Wait for runs"
+description: "Start runs synchronously or asynchronously, wait for them to finish, cancel them and retry failed ones."
+keywords: ["python sdk", "runs", "wait", "create_and_wait", "cancel", "retry", "sync", "async"]
+---
+
+import PrototypeNote from "/snippets/prototype-note.mdx";
+
+<PrototypeNote />
+
+A run goes through `queued`, then `running`, then ends as `succeeded`, `failed` or `cancelled`. `run.is_finished` is `True` in any of the three final states. This page covers the ways to start a run and to wait for it.
+
+## Start a run and wait for it
+
+By default a run is asynchronous. `client.runs.create` returns right away with the run in the `queued` state. `client.runs.wait` then checks on the run until it finishes.
+
+```python
+# doaia-test: run
+from doaia import DoaiaClient
+
+client = DoaiaClient(api_key="local_test_key", base_url="http://127.0.0.1:8000")
+
+run = client.runs.create("wf_trim_text", input={"text": " hi "})
+print(run.status)
+
+finished = client.runs.wait(run.id, timeout=30, poll_interval=0.5)
+print(finished.status)
+print(client.runs.results(finished.id).result)
+```
+
+```text
+queued
+succeeded
+{'text': 'hi'}
+```
+
+`wait` returns the run in its final state. It looks at the run every `poll_interval` seconds (1 by default) and gives up after `timeout` seconds (60 by default). A run that failed or was cancelled is returned like any other, so check `finished.status` and `finished.failure`. Errors from the server are raised and never hidden.
+
+`client.runs.create_and_wait` is `create` followed by `wait`, with the same `timeout` and `poll_interval` arguments.
+
+## If the wait runs out
+
+`wait` raises `RunWaitTimeoutError`. It carries the last state it saw in `error.run` and the limit in `error.timeout`. The run itself is still going on the server, so you can wait again.
+
+```python
+from doaia import RunWaitTimeoutError
+
+try:
+    client.runs.wait(run.id, timeout=5)
+except RunWaitTimeoutError as error:
+    print(f"Still {error.run.status} after {error.timeout} seconds")
+```
+
+## Let the server wait
+
+With `mode="sync"` the server holds the request open until the run finishes or `wait_timeout_seconds` passes. That argument is a whole number from 1 to 30, and it's only allowed in sync mode. What you get back depends on how it went.
+
+```python
+# doaia-test: run
+from doaia import DoaiaClient, RunWithResult
+
+client = DoaiaClient(api_key="local_test_key", base_url="http://127.0.0.1:8000")
+
+run = client.runs.create("wf_trim_text", input={"text": " hi "}, mode="sync")
+if isinstance(run, RunWithResult):
+    print(run.result)
+else:
+    run = client.runs.wait(run.id)
+    print(run.status)
+```
+
+```text
+{'text': 'hi'}
+```
+
+If the run finishes in time, you get a `RunWithResult` with the result inside, even when the run failed (its `result` is then `None` and `failure` is set). If the wait runs out first, you get a plain `Run` that is still `queued` or `running`, and you carry on with `wait`.
+
+## Read the results
+
+`client.runs.results` returns the result of a run that succeeded. It raises `RunNotCompletedError` if the run hasn't finished yet, and `InvalidStateError` if the run failed or was cancelled. For those two, read the run itself with `client.runs.get` instead.
+
+## Cancel a run
+
+`client.runs.cancel` asks the server to cancel. The answer means the request was accepted, not that the run has stopped, so the run you get back can still say `queued` or `running`. Its `cancel_requested_at` is set. Call `wait` to see the outcome.
+
+```python
+run = client.runs.create("wf_trim_text", input={"text": " hi "})
+requested = client.runs.cancel(run.id)
+print(requested.status, requested.cancel_requested_at is not None)
+
+final = client.runs.wait(run.id, timeout=30, poll_interval=0.5)
+print(final.status)
+```
+
+A run that finishes before the cancellation takes effect isn't cancelled. It ends as `succeeded` or `failed`, and `cancel_requested_at` stays set. Cancelling a run that has already ended raises `InvalidStateError`.
+
+## Retry a failed run
+
+`client.runs.retry` starts a new run from a failed one, with the same input and the same workflow version. The new run has `attempt` set to one more than the old one, and its `original_run_id` points at the first run in the chain. The old run stays as it was.
+
+A run can be retried once, and only while it's `failed`. Retrying a run that already has a retry raises `InvalidStateError`. Retry the newest failed run in the chain instead.
