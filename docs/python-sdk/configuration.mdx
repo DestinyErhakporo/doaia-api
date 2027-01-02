@@ -43,7 +43,7 @@ A synchronous run has its own wait on the server side. That's the `wait_timeout_
 
 `max_retries` is the number of extra tries after the first one, and defaults to `2`. `max_retry_seconds` caps the total time spent waiting between tries, and defaults to `30.0`. Set `max_retries=0` to turn retrying off.
 
-Which failures get retried depends on the operation. Reads, archiving and run creation are retried after `429`, `500` and `503` responses and after network failures. Creating or updating a workflow, cancelling a run and retrying a run are retried only after `429`, because after any other failure the SDK can't know whether the server already did the work. The [reference](/docs/python-sdk/reference#doaiaclient) describes the waits and the idempotency key.
+Which failures get retried depends on the operation. Reads, archiving and run creation are retried after `429`, `500` and `503` responses and after network failures. Creating or updating a workflow, cancelling a run and retrying a run are retried only after `429`, because after any other failure the SDK can't know whether the server already did the work. [Retries and idempotency](/docs/python-sdk/retries-and-idempotency) explains the rules, the waits and the idempotency key.
 
 ## Closing the client
 

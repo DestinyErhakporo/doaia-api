@@ -1,0 +1,88 @@
+---
+title: "Test against the mock"
+description: "Use the mock server's test controls to see retries, failures and timeouts without real waiting."
+keywords: ["python sdk", "testing", "mock server", "test controls", "scenarios", "fake clock"]
+---
+
+import PrototypeNote from "/snippets/prototype-note.mdx";
+
+<PrototypeNote />
+
+The mock server can be told to misbehave, so you can watch your code handle rate limits, server errors and failing runs. These controls aren't part of the DOAIA API. They're off unless you start the mock with `--test-controls`, and the mock only ever listens on `127.0.0.1`.
+
+## Start the mock with controls
+
+```bash
+python -m doaia_mock --port 8000 --test-controls --fake-clock
+```
+
+`--fake-clock` makes the mock use a clock that only moves when you move it, so nothing depends on real time.
+
+## Make the next requests fail
+
+`POST /__mock/scenario` with a `kind` and a `count` makes the next `count` requests fail.
+
+| `kind` | The next requests get |
+| --- | --- |
+| `rate-limit` | `429` with `Retry-After: 1` and the rate limit headers |
+| `server-error` | `500` |
+| `unavailable` | `503` |
+| `idempotency-in-progress` | `409` on the next run request that carries an idempotency key, as if the first request were still being processed |
+
+```python
+import httpx
+
+from doaia import DoaiaClient
+
+client = DoaiaClient(api_key="local_test_key", base_url="http://127.0.0.1:8000")
+
+httpx.post("http://127.0.0.1:8000/__mock/scenario", json={"kind": "rate-limit", "count": 1})
+page = client.workflows.list()
+```
+
+The first request gets a `429`, the SDK waits the one second the mock asks for, and the second request succeeds. Set `count` above `max_retries + 1` and you'll see the `RateLimitError` instead.
+
+## Move the clock
+
+With `--fake-clock`, `POST /__mock/clock/advance` with `{"seconds": 60}` moves the mock's time forward. Runs progress on the mock's clock, so advancing it is the quick way to see a run finish, or to see a run older than 30 days disappear.
+
+`POST /__mock/reset` empties the mock and restores the three predefined workflows.
+
+## Make a run fail or stall
+
+The `X-Mock-Scenario` header shapes a run when you start it or retry it.
+
+| Value | Effect |
+| --- | --- |
+| `fail-step=<step_id>` | The run fails at that step with `STEP_FAILED`. |
+| `slow=<seconds>` | The run takes that much longer, so a sync wait can run out. |
+| `timeout` | The run fails with `EXECUTION_TIMEOUT` after 10 simulated minutes. |
+
+Combine values with commas, for example `fail-step=tidy_welcome,slow=5`.
+
+The SDK has no argument for custom headers, because real applications don't need one. To send it in a test, give the client a transport that adds the header:
+
+```python
+import httpx
+
+from doaia import DoaiaClient
+
+
+class ScenarioTransport(httpx.HTTPTransport):
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        request.headers["X-Mock-Scenario"] = "fail-step=tidy_welcome"
+        return super().handle_request(request)
+
+
+failing = DoaiaClient(
+    api_key="local_test_key",
+    base_url="http://127.0.0.1:8000",
+    transport=ScenarioTransport(),
+)
+```
+
+Every request from that client carries the header. The mock ignores it unless it was started with `--test-controls`.
+
+## Test without a server
+
+The SDK's own tests don't start a server for most cases. They pass a transport that hands each request straight to the mock's code in the same process, and a `sleep` function that moves the mock's fake clock, so waiting for a run takes no real time. The wiring is in `sdk/python/tests/integration/support.py` in the repository, and the tests next to it show it in use.

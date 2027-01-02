@@ -1,0 +1,88 @@
+---
+title: "Write workflow steps"
+description: "Build workflows with the step helpers, and see what the SDK checks and what only the server checks."
+keywords: ["python sdk", "steps", "ref", "ai_generate", "ai_summarize", "data_transform", "workflow"]
+---
+
+import PrototypeNote from "/snippets/prototype-note.mdx";
+
+<PrototypeNote />
+
+A workflow is a list of steps and a set of named outputs. The SDK has one helper for each step type, and `ref()` to connect them. The helpers return plain dictionaries, so you can also write steps by hand.
+
+## The three step types
+
+| Helper | Does | Takes | Output field |
+| --- | --- | --- | --- |
+| `ai_generate` | Generates text from a prompt. | `prompt`, optional `instruction` | `text` |
+| `ai_summarize` | Summarizes text. | `text`, optional `max_words` (1 to 1000) | `summary` |
+| `data_transform` | Uppercases, lowercases or trims a string. | `value`, `operation` | `value` |
+
+Each step has an `id` that is unique within the workflow. An ID starts with a lowercase letter and uses lowercase letters, digits and underscores, up to 64 characters.
+
+## Point at values with `ref()`
+
+A step input is either a plain string or a reference. `ref("input.customer_name")` reads a field of the run input. `ref("steps.generate_welcome.output.text")` reads the output of an earlier step. The outputs of the workflow are references too.
+
+A step can only read the output of a step that comes before it, and the field has to be the one that step type produces. `ref()` raises `ValueError` straight away if the path isn't in one of the two shapes above.
+
+```python
+# doaia-test: run
+from doaia import DoaiaClient, ai_summarize, data_transform, ref
+
+client = DoaiaClient(api_key="local_test_key", base_url="http://127.0.0.1:8000")
+
+workflow = client.workflows.create(
+    name="Summarize and shout",
+    input_schema={
+        "type": "object",
+        "properties": {"article": {"type": "string"}},
+        "required": ["article"],
+    },
+    steps=[
+        ai_summarize("summarize", text=ref("input.article"), max_words=5),
+        data_transform(
+            "shout",
+            value=ref("steps.summarize.output.summary"),
+            operation="uppercase",
+        ),
+    ],
+    outputs={"headline": ref("steps.shout.output.value")},
+)
+
+run = client.runs.create_and_wait(
+    workflow.id,
+    input={"article": "one two three four five six seven eight"},
+)
+print(client.runs.results(run.id).result)
+
+updated = client.workflows.update(workflow.id, description="Shortens an article and shouts it.")
+print(updated.version, client.runs.get(run.id).workflow_version)
+```
+
+```text
+{'headline': '[MOCK] ONE TWO THREE FOUR FIVE'}
+2 1
+```
+
+The last line shows two things. An update raises the workflow's version by one, and a run keeps the version it started with, so editing a workflow never changes a run that already exists.
+
+## What the SDK checks, and what only the server checks
+
+The SDK checks a request before it sends it. It refuses an unknown step type, an unknown field, a missing required field, a name over 120 characters, more than 20 steps, a malformed reference path, and an `operation` that isn't one of the three. These raise a Pydantic `ValidationError` and nothing goes over the network.
+
+Some problems can only be found by reading the whole workflow, so the server reports them. A reference to a step that comes later, a reference to a step that doesn't exist, a reference to the wrong output field, and a reference to an input field missing from `input_schema` all come back as `APIValidationError`. Its `details` list names the field and the rule it broke. See [Handle errors](/docs/python-sdk/handle-errors).
+
+## The predefined workflows
+
+The mock always includes three workflows that you can run but not change or archive.
+
+| ID | Input | Result |
+| --- | --- | --- |
+| `wf_summarize_text` | `text` | `summary` |
+| `wf_generate_text` | `prompt` | `text` |
+| `wf_trim_text` | `text` | `text` |
+
+## Update and archive
+
+`client.workflows.update` sends only the fields you pass, and each one replaces the old value as a whole. To change one step, send the whole `steps` list. `client.workflows.archive` hides a workflow from the default list and stops it from starting new runs. Its runs stay readable. Archived workflows can't be updated.

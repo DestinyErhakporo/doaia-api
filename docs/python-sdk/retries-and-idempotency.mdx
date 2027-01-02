@@ -1,0 +1,88 @@
+---
+title: "Retries and idempotency"
+description: "Which requests the SDK repeats for you, how long it waits, and how idempotency keys keep a repeated run request from starting two runs."
+keywords: ["python sdk", "retries", "idempotency", "backoff", "Retry-After", "rate limit"]
+---
+
+import PrototypeNote from "/snippets/prototype-note.mdx";
+
+<PrototypeNote />
+
+Networks drop requests and servers get busy. The SDK repeats some requests for you, and it's careful about which ones. The rule: it only repeats a request when repeating can't create a duplicate.
+
+## What gets retried
+
+| Operation | Retried after |
+| --- | --- |
+| Reading anything: get and list methods, `results`, `wait` polling | 429, 500, 503 and network failures |
+| `client.workflows.archive` | 429, 500, 503 and network failures |
+| `client.runs.create` | 429, 500, 503 and network failures |
+| `client.workflows.create` and `update` | 429 only |
+| `client.runs.cancel` and `retry` | 429 only |
+
+Reads are harmless to repeat. Archiving twice has the same effect as archiving once. Run creation is safe because every call carries an idempotency key, explained below.
+
+The other four could do the work twice. After a network failure or a `500`, the SDK can't know whether the server finished the request, so it doesn't guess and raises the error. A `429` is different: the server says it did not process the request, so repeating it is safe for every operation.
+
+Other errors are never retried. A `400`, `401`, `403`, `404`, `409`, `413` or `422` would get the same answer again.
+
+## How long it waits
+
+The first wait is between a quarter and half a second, and each later wait doubles, up to 8 seconds. Some randomness in each wait keeps many clients from retrying in step. When a `429` carries a `Retry-After` header, the SDK waits exactly that long instead.
+
+Two limits stop a retry from going on forever. `max_retries` (2 by default) caps the extra tries. `max_retry_seconds` (30 by default) caps the time: if the next wait would take the whole call past it, the SDK raises the error instead of waiting. The error you see is always the last one the server or network produced.
+
+```python
+from doaia import DoaiaClient
+
+patient = DoaiaClient(
+    api_key="local_test_key",
+    base_url="http://127.0.0.1:8000",
+    max_retries=4,
+    max_retry_seconds=60,
+)
+once = DoaiaClient(api_key="local_test_key", base_url="http://127.0.0.1:8000", max_retries=0)
+```
+
+The waits use `time.sleep`, so a retrying call blocks its thread.
+
+## Why a retry can't start two runs
+
+Picture a run request that reaches the server, gets processed, and then loses its answer to a dropped connection. Retrying blindly would start a second run.
+
+An idempotency key prevents that. The SDK sends an `Idempotency-Key` header with every `client.runs.create`. It makes one random key per call and reuses it for every retry of that call. If the first attempt did reach the server, the retry gets the original answer back and no second run exists.
+
+## Use your own key
+
+Pass `idempotency_key` when you want a repeat of the same call to be safe even across separate calls, for example when your own job might run twice. The server remembers a key for 24 hours.
+
+- The same key with the same request returns the original response, and no new run starts.
+- The same key with a different request raises `IdempotencyConflictError`.
+- The same key while the first request is still being processed also raises `IdempotencyConflictError`.
+
+```python
+# doaia-test: run
+from doaia import DoaiaClient, IdempotencyConflictError
+
+client = DoaiaClient(api_key="local_test_key", base_url="http://127.0.0.1:8000")
+
+first = client.runs.create("wf_trim_text", input={"text": " a "}, idempotency_key="order-1001")
+again = client.runs.create("wf_trim_text", input={"text": " a "}, idempotency_key="order-1001")
+print(first.id == again.id)
+
+try:
+    client.runs.create("wf_trim_text", input={"text": " b "}, idempotency_key="order-1001")
+except IdempotencyConflictError as error:
+    print(error.status, error.code)
+```
+
+```text
+True
+409 IDEMPOTENCY_CONFLICT
+```
+
+A key is 1 to 255 characters. Pick one that names the thing you're doing, such as an order number, and not something random, so a second attempt at the same job gets the same key.
+
+## Workflow creation isn't protected like this
+
+Creating a workflow has no idempotency key in the API. If `client.workflows.create` raises a `DoaiaTimeoutError`, the workflow may or may not exist. Check with `client.workflows.list(type="custom")` before you try again.
